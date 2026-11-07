@@ -1,123 +1,205 @@
+import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { Button } from "@/shared/components/ui/button"
 import { Input } from "@/shared/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/shared/components/ui/table"
 import { Badge } from "@/shared/components/ui/badge"
-import { Search, Calendar, MapPin, Edit, Trash2 } from "lucide-react"
-import type { Event } from "../types"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/shared/components/ui/alert-dialog"
+import { Search, Calendar, MapPin, Edit, Trash2, DollarSign } from "lucide-react"
+import { formatDateShort } from "@/shared/lib/date-utils"
+import type { Event, EventStatus } from "../types"
 
 interface EventsTableProps {
   events: Event[]
   searchQuery: string
   onSearchChange: (query: string) => void
   onEdit: (event: Event) => void
-  onDelete: (eventId: number) => void
+  onDelete: (eventId: string | number) => void
 }
 
-const statusColors = {
+const statusColors: Record<EventStatus, "secondary" | "default" | "outline" | "destructive"> = {
   PLANIFICADO: "secondary",
   ACTIVO: "default",
   FINALIZADO: "outline",
   CANCELADO: "destructive",
-} as const
+}
 
 export function EventsTable({ events, searchQuery, onSearchChange, onEdit, onDelete }: EventsTableProps) {
   const navigate = useNavigate()
+  const [eventToDelete, setEventToDelete] = useState<Event | null>(null)
 
-  const filteredEvents = events.filter(
-    (event) =>
-      event.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      event.location.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      event.ministry.toLowerCase().includes(searchQuery.toLowerCase()),
-  )
+  const filteredEvents = events.filter((event) => {
+    const query = searchQuery.toLowerCase()
+    const titleMatch = (event.title || "").toLowerCase().includes(query)
+    const locationMatch = (event.location || "").toLowerCase().includes(query)
+    const ministryMatch = (event.ministry_name || event.ministry || "").toLowerCase().includes(query)
+    const responsibleMatch = (event.responsible_email || event.responsible || "").toLowerCase().includes(query)
+    return titleMatch || locationMatch || ministryMatch || responsibleMatch
+  })
+
+  const confirmDelete = () => {
+    if (eventToDelete) {
+      onDelete(eventToDelete.id)
+      setEventToDelete(null)
+    }
+  }
 
   return (
     <div className="space-y-4">
       <div className="relative">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
         <Input
-          placeholder="Buscar evento..."
+          placeholder="Buscar evento por título, ubicación, ministerio o responsable..."
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
           className="pl-10"
         />
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto rounded-md border">
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead>Evento</TableHead>
-              <TableHead>Fecha</TableHead>
+              <TableHead>Fecha Creación</TableHead>
               <TableHead>Ubicación</TableHead>
-              <TableHead>Capacidad</TableHead>
+              <TableHead>Capacidad / Asistentes</TableHead>
+              <TableHead>Tipo / Costo</TableHead>
               <TableHead>Estado</TableHead>
               <TableHead className="text-right">Acciones</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filteredEvents.map((event) => (
-              <TableRow
-                key={event.id}
-                className="cursor-pointer hover:bg-muted/50"
-                onClick={() => navigate(`/admin/events/${event.id}`)}
-              >
-                <TableCell>
-                  <div className="flex flex-col">
-                    <span className="font-medium">{event.title}</span>
-                    <span className="text-xs text-muted-foreground">{event.ministry}</span>
-                  </div>
-                </TableCell>
-                <TableCell>
-                  <div className="flex items-center gap-2">
-                    <Calendar className="h-4 w-4 text-muted-foreground" />
-                    <div className="flex flex-col">
-                      <span className="text-sm">{event.date}</span>
-                      <span className="text-xs text-muted-foreground">{event.time}</span>
-                    </div>
-                  </div>
-                </TableCell>
-                <TableCell>
-                  <div className="flex items-center gap-2">
-                    <MapPin className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-sm">{event.location}</span>
-                  </div>
-                </TableCell>
-                <TableCell>
-                  <div className="flex flex-col">
-                    <span className="text-sm font-medium">
-                      {event.registered}/{event.capacity}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {Math.round((event.registered / event.capacity) * 100)}% ocupado
-                    </span>
-                  </div>
-                </TableCell>
-                <TableCell>
-                  <Badge variant={statusColors[event.status] as any}>{event.status}</Badge>
-                </TableCell>
-                <TableCell className="text-right">
-                  <div className="flex justify-end gap-2" onClick={(e) => e.stopPropagation()}>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => {
-                        onEdit(event)
-                      }}
-                    >
-                      <Edit className="h-4 w-4" />
-                    </Button>
-                    <Button variant="ghost" size="icon" onClick={() => onDelete(event.id)}>
-                      <Trash2 className="h-4 w-4 text-destructive" />
-                    </Button>
-                  </div>
+            {filteredEvents.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
+                  No se encontraron eventos.
                 </TableCell>
               </TableRow>
-            ))}
+            ) : (
+              filteredEvents.map((event) => {
+                const attendees = Number(event.current_attendees ?? event.registered ?? 0)
+                const capacity = event.max_capacity ?? event.capacity
+                const hasCapacity = capacity !== null && capacity !== undefined && capacity > 0
+
+                return (
+                  <TableRow
+                    key={String(event.id)}
+                    className="cursor-pointer hover:bg-muted/50"
+                    onClick={() => navigate(`/admin/events/${event.id}`)}
+                  >
+                    <TableCell>
+                      <div className="flex flex-col">
+                        <span className="font-medium text-foreground">{event.title}</span>
+                        {(event.ministry_name || event.ministry) && (
+                          <span className="text-xs text-muted-foreground">
+                            {event.ministry_name || event.ministry}
+                          </span>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        <Calendar className="h-4 w-4 text-muted-foreground shrink-0" />
+                        <span className="text-sm">
+                          {event.created_at ? formatDateShort(event.created_at) : event.date || "N/A"}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        <MapPin className="h-4 w-4 text-muted-foreground shrink-0" />
+                        <span className="text-sm truncate max-w-[180px]">{event.location}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-col">
+                        <span className="text-sm font-medium">
+                          {attendees} / {hasCapacity ? capacity : "Sin límite"}
+                        </span>
+                        {hasCapacity && (
+                          <span className="text-xs text-muted-foreground">
+                            {Math.round((attendees / (capacity as number)) * 100)}% ocupado
+                          </span>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      {event.has_price || event.hasPrice ? (
+                        <div className="flex items-center gap-1 text-sm font-semibold text-emerald-600 dark:text-emerald-400">
+                          <DollarSign className="h-3.5 w-3.5" />
+                          <span>${Number(event.price || 0).toLocaleString()}</span>
+                        </div>
+                      ) : (
+                        <Badge variant="outline" className="text-xs font-normal">
+                          Gratuito
+                        </Badge>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={statusColors[event.status] || "default"}>
+                        {event.status}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div
+                        className="flex justify-end gap-1"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          title="Editar evento"
+                          onClick={() => onEdit(event)}
+                        >
+                          <Edit className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          title="Eliminar evento"
+                          onClick={() => setEventToDelete(event)}
+                        >
+                          <Trash2 className="h-4 w-4 text-destructive" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                )
+              })
+            )}
           </TableBody>
         </Table>
       </div>
+
+      <AlertDialog open={!!eventToDelete} onOpenChange={(open) => !open && setEventToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar este evento?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Esta acción eliminará el evento "{eventToDelete?.title}". Podrás restaurarlo o gestionarlo si cuentas con los permisos adecuados.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmDelete}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Eliminar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
-

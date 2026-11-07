@@ -7,7 +7,7 @@ import type { Attendee } from "../types"
 
 interface QRScannerProps {
   eventId: string | number
-  sessionId: number
+  sessionId: number | string
   onScanSuccess?: (attendee: Attendee) => void
 }
 

@@ -6,32 +6,127 @@ export type PaymentStatus = "ASIGNADO" | "PARCIAL" | "COMPLETO" | "EXONERADO"
 
 export type PaymentType = "COMPLETO" | "PARCIAL"
 
+/**
+ * Reglas de transición de estado del backend
+ */
+export const VALID_STATUS_TRANSITIONS: Record<EventStatus, EventStatus[]> = {
+  PLANIFICADO: ["ACTIVO", "CANCELADO"],
+  ACTIVO: ["FINALIZADO", "CANCELADO"],
+  FINALIZADO: [],
+  CANCELADO: [],
+}
+
+export function isValidStatusTransition(currentStatus: EventStatus, newStatus: EventStatus): boolean {
+  if (currentStatus === newStatus) return true
+  return VALID_STATUS_TRANSITIONS[currentStatus]?.includes(newStatus) || false
+}
+
+export function getAvailableStatusTransitions(currentStatus: EventStatus): EventStatus[] {
+  return VALID_STATUS_TRANSITIONS[currentStatus] || []
+}
+
 export interface Member {
-  id: number
+  id: number | string
   name: string
   dni: string
   cell: string
 }
 
 export interface Event {
-  id: number
+  id: number | string
   title: string
   description: string
   location: string
-  date: string
-  time: string
+  max_capacity?: number | null
+  capacity?: number // alias de max_capacity
   status: EventStatus
-  capacity: number
-  registered: number
-  hasPrice: boolean
+  responsible_id?: string | number
+  responsible_email?: string | null
+  responsible?: string // alias de responsible_email
+  image_url?: string | null
+  imageUrl?: string | null // alias de image_url
+  has_price?: boolean
+  hasPrice?: boolean // alias de has_price
+  price?: number | null
+  ministry_id?: string | number | null
+  ministry_name?: string | null
+  ministry?: string // alias de ministry_name
+  created_at?: string
+  updated_at?: string
+  current_attendees?: number | string
+  registered?: number // alias de current_attendees
+  date?: string
+  time?: string
+}
+
+export interface EventFilters {
+  status?: EventStatus
+  responsible_id?: string | number
+  ministry_id?: string | number
+  has_price?: boolean
+  limit?: number
+  offset?: number
+}
+
+export interface EventStats {
+  total_events: number
+  planned_events: number
+  active_events: number
+  finished_events: number
+  cancelled_events: number
+  paid_events: number
+  free_events: number
+}
+
+export interface CreateEventRequest {
+  title: string
+  description: string
+  location: string
+  max_capacity?: number
+  image_url?: string
+  has_price?: boolean
   price?: number
-  ministry: string
+  ministry_id?: string | number
+}
+
+export type CreateEventData = CreateEventRequest & {
+  // Campos opcionales usados en formularios UI
+  date?: string
+  time?: string
+  capacity?: number
+  ministry?: string
+  hasPrice?: boolean
+}
+
+export interface UpdateEventRequest {
+  title?: string
+  description?: string
+  location?: string
+  max_capacity?: number
+  status?: EventStatus
+  image_url?: string
+  has_price?: boolean
+  price?: number
+  ministry_id?: string | number
+}
+
+export type UpdateEventData = UpdateEventRequest & {
   responsible?: string
-  imageUrl?: string
+  capacity?: number
+  ministry?: string
+  hasPrice?: boolean
+  date?: string
+  time?: string
+}
+
+export interface ApiResponse<T> {
+  status: number
+  message: string
+  data: T
 }
 
 export interface EventSession {
-  id: number
+  id: number | string
   title: string
   startDate: string
   endDate: string
@@ -41,13 +136,13 @@ export interface EventSession {
 }
 
 export interface SessionAttendance {
-  sessionId: number
+  sessionId: number | string
   status: "ASISTIO" | "AUSENTE"
   checkInTime?: string
 }
 
 export interface Attendee {
-  id: number
+  id: number | string
   member: Member
   status: AttendeeStatus
   paidStatus: PaymentStatus
@@ -56,23 +151,6 @@ export interface Attendee {
   confirmedAt: string | null
   sessionAttendance: SessionAttendance[]
   receiptUrl?: string
-}
-
-export interface CreateEventData {
-  title: string
-  description: string
-  date: string
-  time: string
-  location: string
-  capacity: number
-  ministry: string
-  hasPrice: boolean
-  price?: number
-}
-
-export interface UpdateEventData extends Partial<CreateEventData> {
-  status?: EventStatus
-  responsible?: string
 }
 
 export interface CreateSessionData {
@@ -86,7 +164,7 @@ export interface CreateSessionData {
 export interface UpdateSessionData extends Partial<CreateSessionData> {}
 
 export interface RegisterAttendeeData {
-  memberId: number
+  memberId: number | string
   paidStatus?: PaymentStatus
   amountPaid?: number
   receiptFile?: File
@@ -94,10 +172,9 @@ export interface RegisterAttendeeData {
 }
 
 export interface PaymentData {
-  attendeeId: number
+  attendeeId: number | string
   type: PaymentType
   amount: number
   receiptFile?: File
   notes?: string
 }
-

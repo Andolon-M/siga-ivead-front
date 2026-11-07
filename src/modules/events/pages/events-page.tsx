@@ -1,67 +1,41 @@
-import { useState } from "react"
+import { useState, useMemo } from "react"
 import { Button } from "@/shared/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/components/ui/card"
-import { Plus } from "lucide-react"
+import { Tabs, TabsList, TabsTrigger } from "@/shared/components/ui/tabs"
+import { Plus, Loader2, RefreshCw } from "lucide-react"
 import { CreateEventDialog } from "../components/create-event-dialog"
 import { EditEventDialog } from "../components/edit-event-dialog"
 import { EventsStats } from "../components/events-stats"
 import { EventsTable } from "../components/events-table"
-import type { Event, CreateEventData, UpdateEventData } from "../types"
-
-// Mock data - En producción esto vendría de un hook o servicio
-const mockEvents: Event[] = [
-  {
-    id: 1,
-    title: "Servicio Dominical",
-    description: "Servicio de adoración para toda la familia",
-    location: "Templo Principal",
-    date: "2025-01-26",
-    time: "9:00 AM",
-    status: "ACTIVO",
-    capacity: 200,
-    registered: 156,
-    hasPrice: false,
-    ministry: "Ministerio de Alabanza",
-  },
-  {
-    id: 2,
-    title: "Retiro Juvenil 2025",
-    description: "Retiro espiritual para jóvenes",
-    location: "Centro de Retiros La Montaña",
-    date: "2025-02-15",
-    time: "8:00 AM",
-    status: "PLANIFICADO",
-    capacity: 50,
-    registered: 32,
-    hasPrice: true,
-    price: 150000,
-    ministry: "Ministerio Juvenil",
-  },
-  {
-    id: 3,
-    title: "Conferencia Familiar",
-    description: "Conferencia sobre valores familiares",
-    location: "Auditorio IVE",
-    date: "2025-03-10",
-    time: "6:00 PM",
-    status: "PLANIFICADO",
-    capacity: 150,
-    registered: 45,
-    hasPrice: false,
-    ministry: "Ministerio Familiar",
-  },
-]
+import { useEvents } from "../hooks/use-events"
+import type { Event, EventStatus, CreateEventRequest, UpdateEventRequest } from "../types"
 
 export function EventsPage() {
-  const [events] = useState<Event[]>(mockEvents)
+  const [selectedStatus, setSelectedStatus] = useState<string>("ALL")
   const [searchQuery, setSearchQuery] = useState("")
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [selectedEvent, setSelectedEvent] = useState<Event | null>(null)
 
-  const handleCreateEvent = (data: CreateEventData) => {
-    console.log("Creating event:", data)
-    // TODO: Implementar creación de evento
+  // Filtros pasados al hook para consulta al backend
+  const filters = useMemo(() => {
+    if (selectedStatus === "ALL") return undefined
+    return { status: selectedStatus as EventStatus }
+  }, [selectedStatus])
+
+  const {
+    events,
+    stats,
+    loading,
+    error,
+    refetch,
+    createEvent,
+    updateEvent,
+    deleteEvent,
+  } = useEvents(filters)
+
+  const handleCreateEvent = async (data: CreateEventRequest) => {
+    await createEvent(data)
   }
 
   const handleEditEvent = (event: Event) => {
@@ -69,55 +43,107 @@ export function EventsPage() {
     setIsEditModalOpen(true)
   }
 
-  const handleUpdateEvent = (data: UpdateEventData) => {
-    console.log("Updating event:", selectedEvent?.id, data)
-    // TODO: Implementar actualización de evento
+  const handleUpdateEvent = async (data: UpdateEventRequest) => {
+    if (!selectedEvent) return
+    await updateEvent(selectedEvent.id, data)
     setIsEditModalOpen(false)
     setSelectedEvent(null)
   }
 
-  const handleDeleteEvent = (eventId: number) => {
-    console.log("Deleting event:", eventId)
-    // TODO: Implementar eliminación de evento
+  const handleDeleteEvent = async (eventId: string | number) => {
+    await deleteEvent(eventId)
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold">Eventos</h1>
-          <p className="text-muted-foreground">Gestiona los eventos de la iglesia</p>
+          <h1 className="text-3xl font-bold tracking-tight">Eventos</h1>
+          <p className="text-muted-foreground">
+            Planifica, gestiona y monitorea los eventos de la congregación y sus ministerios
+          </p>
         </div>
-        <Button onClick={() => setIsCreateModalOpen(true)}>
-          <Plus className="h-4 w-4 mr-2" />
-          Nuevo Evento
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={() => refetch()}
+            title="Recargar eventos"
+            disabled={loading}
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+          </Button>
+          <Button onClick={() => setIsCreateModalOpen(true)}>
+            <Plus className="h-4 w-4 mr-2" />
+            Nuevo Evento
+          </Button>
+        </div>
       </div>
 
-      <EventsStats events={events} />
+      {/* Estadísticas de Eventos */}
+      <EventsStats events={events} stats={stats} />
 
+      {/* Contenido Principal */}
       <Card>
-        <CardHeader>
-          <CardTitle>Lista de Eventos</CardTitle>
-          <CardDescription>Todos los eventos programados</CardDescription>
+        <CardHeader className="space-y-4">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div>
+              <CardTitle>Lista de Eventos</CardTitle>
+              <CardDescription>
+                Eventos registrados y programados en el sistema
+              </CardDescription>
+            </div>
+
+            {/* Selector de Estado */}
+            <Tabs
+              value={selectedStatus}
+              onValueChange={setSelectedStatus}
+              className="w-full md:w-auto"
+            >
+              <TabsList className="grid grid-cols-5 w-full md:w-auto">
+                <TabsTrigger value="ALL">Todos</TabsTrigger>
+                <TabsTrigger value="PLANIFICADO">Planificados</TabsTrigger>
+                <TabsTrigger value="ACTIVO">Activos</TabsTrigger>
+                <TabsTrigger value="FINALIZADO">Finalizados</TabsTrigger>
+                <TabsTrigger value="CANCELADO">Cancelados</TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </div>
         </CardHeader>
         <CardContent>
-          <EventsTable
-            events={events}
-            searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
-            onEdit={handleEditEvent}
-            onDelete={handleDeleteEvent}
-          />
+          {loading && events.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-16 gap-3 text-muted-foreground">
+              <Loader2 className="h-8 w-8 animate-spin text-primary" />
+              <p className="text-sm">Cargando eventos...</p>
+            </div>
+          ) : error && events.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-16 gap-3 text-destructive">
+              <p className="text-sm font-medium">{error.message}</p>
+              <Button variant="outline" size="sm" onClick={() => refetch()}>
+                Intentar nuevamente
+              </Button>
+            </div>
+          ) : (
+            <EventsTable
+              events={events}
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              onEdit={handleEditEvent}
+              onDelete={handleDeleteEvent}
+            />
+          )}
         </CardContent>
       </Card>
 
+      {/* Diálogo de Creación */}
       <CreateEventDialog
         open={isCreateModalOpen}
         onOpenChange={setIsCreateModalOpen}
         onSubmit={handleCreateEvent}
       />
 
+      {/* Diálogo de Edición */}
       <EditEventDialog
         open={isEditModalOpen}
         onOpenChange={setIsEditModalOpen}
@@ -127,4 +153,3 @@ export function EventsPage() {
     </div>
   )
 }
-

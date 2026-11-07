@@ -63,12 +63,15 @@ export const API_ENDPOINTS = {
   EVENTS: {
     LIST: "/events",
     CREATE: "/events",
-    UPDATE: (id: number) => `/events/${id}`,
-    DELETE: (id: number) => `/events/${id}`,
-    GET: (id: number) => `/events/${id}`,
-    SESSIONS: (eventId: number) => `/events/${eventId}/sessions`,
-    ATTENDEES: (eventId: number) => `/events/${eventId}/attendees`,
-    PAYMENTS: (eventId: number) => `/events/${eventId}/payments`,
+    UPDATE: (id: string | number) => `/events/${id}`,
+    DELETE: (id: string | number) => `/events/${id}`,
+    GET: (id: string | number) => `/events/${id}`,
+    STATS: "/events/stats",
+    BY_RESPONSIBLE: (responsibleId: string | number) => `/events/responsible/${responsibleId}`,
+    BY_MINISTRY: (ministryId: string | number) => `/events/ministry/${ministryId}`,
+    SESSIONS: (eventId: string | number) => `/events/${eventId}/sessions`,
+    ATTENDEES: (eventId: string | number) => `/events/${eventId}/attendees`,
+    PAYMENTS: (eventId: string | number) => `/events/${eventId}/payments`,
   },
   
   // Ministries

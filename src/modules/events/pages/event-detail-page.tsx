@@ -37,6 +37,21 @@ import {
   FileText,
 } from "lucide-react"
 import { QRScanner } from "../components/qr-scanner"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/shared/components/ui/alert-dialog"
+import { Loader2, PlayCircle, XCircle } from "lucide-react"
+import { useEvent } from "../hooks/use-event"
+import { EditEventDialog } from "../components/edit-event-dialog"
+import { formatDateLong } from "@/shared/lib/date-utils"
+import type { EventStatus, UpdateEventRequest } from "../types"
 import type {
   Event,
   EventSession,
@@ -176,7 +191,57 @@ export function EventDetailPage() {
   const [paymentReceipt, setPaymentReceipt] = useState<File | null>(null)
   const [selectedSessionForScanner, setSelectedSessionForScanner] = useState<EventSession | null>(null)
 
-  const event = mockEvent
+  const { event, loading, error, updateEvent, deleteEvent } = useEvent(id)
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
+
+  const handleQuickStatusChange = async (newStatus: EventStatus) => {
+    try {
+      await updateEvent({ status: newStatus })
+    } catch (err) {
+      console.error("Error al cambiar estado:", err)
+    }
+  }
+
+  const handleDeleteEvent = async () => {
+    try {
+      await deleteEvent()
+      navigate("/admin/events")
+    } catch (err) {
+      console.error("Error al eliminar evento:", err)
+    }
+  }
+
+  const handleUpdateEvent = async (data: UpdateEventRequest) => {
+    try {
+      await updateEvent(data)
+      setIsEditEventModalOpen(false)
+    } catch (err) {
+      console.error("Error al actualizar evento:", err)
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[400px] gap-3">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        <p className="text-sm text-muted-foreground">Cargando detalles del evento...</p>
+      </div>
+    )
+  }
+
+  if (error || !event) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[400px] gap-4 text-center">
+        <p className="text-lg font-medium text-destructive">
+          {error?.message || "Evento no encontrado"}
+        </p>
+        <Button variant="outline" onClick={() => navigate("/admin/events")}>
+          <ArrowLeft className="h-4 w-4 mr-2" />
+          Volver a Eventos
+        </Button>
+      </div>
+    )
+  }
   const sessions = mockSessions
   const attendees = mockAttendees
   const members = mockMembers
@@ -256,15 +321,80 @@ export function EventDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-4">
-        <Button variant="ghost" size="icon" onClick={() => navigate(-1)}>
-          <ArrowLeft className="h-4 w-4" />
-        </Button>
-        <div className="flex-1">
-          <h1 className="text-3xl font-bold">{event.title}</h1>
-          <p className="text-muted-foreground">{event.ministry}</p>
+      <div className="flex flex-col sm:flex-row sm:items-center gap-4 justify-between">
+        <div className="flex items-center gap-4">
+          <Button variant="ghost" size="icon" onClick={() => navigate("/admin/events")}>
+            <ArrowLeft className="h-4 w-4" />
+          </Button>
+          <div>
+            <div className="flex items-center gap-3">
+              <h1 className="text-2xl sm:text-3xl font-bold">{event.title}</h1>
+              <Badge variant={statusColors[event.status as keyof typeof statusColors] || "default"}>
+                {event.status}
+              </Badge>
+            </div>
+            <p className="text-muted-foreground">
+              {event.ministry_name || event.ministry || "Sin ministerio asignado"}
+            </p>
+          </div>
         </div>
-        <Badge variant={statusColors[event.status as keyof typeof statusColors] as any}>{event.status}</Badge>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {event.status === "PLANIFICADO" && (
+            <>
+              <Button
+                variant="outline"
+                className="text-emerald-600 border-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/20"
+                onClick={() => handleQuickStatusChange("ACTIVO")}
+              >
+                <PlayCircle className="h-4 w-4 mr-2" />
+                Iniciar Evento
+              </Button>
+              <Button
+                variant="outline"
+                className="text-destructive border-destructive hover:bg-destructive/10"
+                onClick={() => handleQuickStatusChange("CANCELADO")}
+              >
+                <XCircle className="h-4 w-4 mr-2" />
+                Cancelar Evento
+              </Button>
+            </>
+          )}
+
+          {event.status === "ACTIVO" && (
+            <>
+              <Button
+                variant="outline"
+                className="text-blue-600 border-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/20"
+                onClick={() => handleQuickStatusChange("FINALIZADO")}
+              >
+                <CheckCircle className="h-4 w-4 mr-2" />
+                Finalizar Evento
+              </Button>
+              <Button
+                variant="outline"
+                className="text-destructive border-destructive hover:bg-destructive/10"
+                onClick={() => handleQuickStatusChange("CANCELADO")}
+              >
+                <XCircle className="h-4 w-4 mr-2" />
+                Cancelar Evento
+              </Button>
+            </>
+          )}
+
+          <Button variant="outline" onClick={() => setIsEditEventModalOpen(true)}>
+            <Edit className="h-4 w-4 mr-2" />
+            Editar
+          </Button>
+          <Button
+            variant="outline"
+            className="text-destructive hover:bg-destructive/10"
+            onClick={() => setIsDeleteDialogOpen(true)}
+            title="Eliminar evento"
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </div>
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
@@ -1187,7 +1317,34 @@ export function EventDetailPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {/* Diálogo de Edición de Evento */}
+      <EditEventDialog
+        open={isEditEventModalOpen}
+        onOpenChange={setIsEditEventModalOpen}
+        event={event}
+        onSubmit={handleUpdateEvent}
+      />
+
+      {/* Confirmación de Eliminación */}
+      <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar este evento?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Esta acción eliminará el evento "{event.title}". Esta acción no se puede deshacer.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleDeleteEvent}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Eliminar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
-
