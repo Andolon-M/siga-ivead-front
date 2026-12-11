@@ -1,27 +1,70 @@
-import { useState, useMemo } from "react"
+import { useState, useMemo, useEffect } from "react"
 import { Button } from "@/shared/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/components/ui/card"
 import { Tabs, TabsList, TabsTrigger } from "@/shared/components/ui/tabs"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/components/ui/select"
 import { Plus, Loader2, RefreshCw } from "lucide-react"
+import { usePermission } from "@/shared/hooks/use-permission"
+import { ministriesService } from "@/modules/ministries/services/ministries.service"
+import type { Ministry } from "@/modules/ministries/types"
 import { CreateEventDialog } from "../components/create-event-dialog"
 import { EditEventDialog } from "../components/edit-event-dialog"
 import { EventsStats } from "../components/events-stats"
 import { EventsTable } from "../components/events-table"
 import { useEvents } from "../hooks/use-events"
-import type { Event, EventStatus, CreateEventRequest, UpdateEventRequest } from "../types"
+import type { Event, EventFilters, EventStatus, CreateEventRequest, UpdateEventRequest } from "../types"
 
 export function EventsPage() {
   const [selectedStatus, setSelectedStatus] = useState<string>("ALL")
+  const [selectedMinistry, setSelectedMinistry] = useState<string>("ALL")
+  const [selectedPriceType, setSelectedPriceType] = useState<"ALL" | "FREE" | "PAID">("ALL")
+  const [ministries, setMinistries] = useState<Ministry[]>([])
   const [searchQuery, setSearchQuery] = useState("")
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [selectedEvent, setSelectedEvent] = useState<Event | null>(null)
 
+  const canCreate = usePermission("events", "create")
+  const canEdit = usePermission("events", "update")
+  const canDelete = usePermission("events", "delete")
+
+  useEffect(() => {
+    let active = true
+    const loadMinistries = async () => {
+      try {
+        const res = await ministriesService.getMinistries({ pageSize: 100 })
+        if (!active) return
+        if ("data" in res && Array.isArray(res.data)) {
+          setMinistries(res.data)
+        } else if (Array.isArray(res)) {
+          setMinistries(res)
+        }
+      } catch (err) {
+        console.error("Error al cargar ministerios:", err)
+      }
+    }
+    loadMinistries()
+    return () => {
+      active = false
+    }
+  }, [])
+
   // Filtros pasados al hook para consulta al backend
-  const filters = useMemo(() => {
-    if (selectedStatus === "ALL") return undefined
-    return { status: selectedStatus as EventStatus }
-  }, [selectedStatus])
+  const filters = useMemo<EventFilters | undefined>(() => {
+    const nextFilters: EventFilters = {}
+    if (selectedStatus !== "ALL") {
+      nextFilters.status = selectedStatus as EventStatus
+    }
+    if (selectedMinistry !== "ALL") {
+      nextFilters.ministry_id = selectedMinistry
+    }
+    if (selectedPriceType === "FREE") {
+      nextFilters.has_price = false
+    } else if (selectedPriceType === "PAID") {
+      nextFilters.has_price = true
+    }
+    return Object.keys(nextFilters).length > 0 ? nextFilters : undefined
+  }, [selectedStatus, selectedMinistry, selectedPriceType])
 
   const {
     events,
@@ -74,10 +117,12 @@ export function EventsPage() {
           >
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
           </Button>
-          <Button onClick={() => setIsCreateModalOpen(true)}>
-            <Plus className="h-4 w-4 mr-2" />
-            Nuevo Evento
-          </Button>
+          {canCreate && (
+            <Button onClick={() => setIsCreateModalOpen(true)}>
+              <Plus className="h-4 w-4 mr-2" />
+              Nuevo Evento
+            </Button>
+          )}
         </div>
       </div>
 
@@ -110,6 +155,37 @@ export function EventsPage() {
               </TabsList>
             </Tabs>
           </div>
+
+          {/* Filtros adicionales */}
+          <div className="flex flex-col sm:flex-row gap-3">
+            <Select value={selectedMinistry} onValueChange={setSelectedMinistry}>
+              <SelectTrigger className="w-full sm:w-[220px]">
+                <SelectValue placeholder="Filtrar por ministerio" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">Todos los ministerios</SelectItem>
+                {ministries.map((m) => (
+                  <SelectItem key={String(m.id)} value={String(m.id)}>
+                    {m.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={selectedPriceType}
+              onValueChange={(value) => setSelectedPriceType(value as "ALL" | "FREE" | "PAID")}
+            >
+              <SelectTrigger className="w-full sm:w-[190px]">
+                <SelectValue placeholder="Tipo de costo" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">Todos los costos</SelectItem>
+                <SelectItem value="FREE">Gratuitos</SelectItem>
+                <SelectItem value="PAID">Con costo</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </CardHeader>
         <CardContent>
           {loading && events.length === 0 ? (
@@ -131,6 +207,8 @@ export function EventsPage() {
               onSearchChange={setSearchQuery}
               onEdit={handleEditEvent}
               onDelete={handleDeleteEvent}
+              canEdit={canEdit}
+              canDelete={canDelete}
             />
           )}
         </CardContent>

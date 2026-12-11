@@ -2,7 +2,7 @@ export type EventStatus = "PLANIFICADO" | "ACTIVO" | "FINALIZADO" | "CANCELADO"
 
 export type AttendeeStatus = "REGISTRADO" | "CONFIRMADO" | "ASISTIO" | "AUSENTE" | "CANCELADO"
 
-export type PaymentStatus = "ASIGNADO" | "PARCIAL" | "COMPLETO" | "EXONERADO"
+export type PaymentStatus = "PENDIENTE" | "PARCIAL" | "COMPLETO" | "EXONERADO"
 
 export type PaymentType = "COMPLETO" | "PARCIAL"
 
@@ -55,6 +55,8 @@ export interface Event {
   updated_at?: string
   current_attendees?: number | string
   registered?: number // alias de current_attendees
+  sessions_count?: number
+  next_session_date?: string | null
   date?: string
   time?: string
 }
@@ -127,30 +129,74 @@ export interface ApiResponse<T> {
 
 export interface EventSession {
   id: number | string
+  event_id?: number | string
+  eventId?: number | string
   title: string
   startDate: string
   endDate: string
+  start_date?: string
+  end_date?: string
   location: string
   capacity: number
   registered: number
+  attendance_count?: number
+  created_at?: string
+  updated_at?: string
 }
 
 export interface SessionAttendance {
   sessionId: number | string
+  session_id?: number | string
   status: "ASISTIO" | "AUSENTE"
   checkInTime?: string
+  check_in_time?: string
 }
 
 export interface Attendee {
   id: number | string
+  event_id?: number | string
+  eventId?: number | string
+  member_id?: number | string
+  memberId?: number | string
   member: Member
   status: AttendeeStatus
   paidStatus: PaymentStatus
+  paid_status?: PaymentStatus
   amountPaid: number
+  amount_paid?: number
   qrCode: string | null
+  qr_code?: string | null
   confirmedAt: string | null
+  confirmed_at?: string | null
   sessionAttendance: SessionAttendance[]
+  session_attendance?: SessionAttendance[]
   receiptUrl?: string
+  receipt_url?: string
+  notes?: string | null
+  created_at?: string
+  updated_at?: string
+}
+
+export interface FinancialSummary {
+  total_expected: number
+  total_collected: number
+  total_pending: number
+  collection_percentage: number
+  distribution: {
+    full: number
+    partial: number
+    pending: number
+    exempt: number
+  }
+}
+
+export interface EventPayment {
+  id: number | string
+  amount: number
+  payment_type: PaymentType
+  receipt_url?: string | null
+  notes?: string | null
+  created_at: string
 }
 
 export interface CreateSessionData {

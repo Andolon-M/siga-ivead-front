@@ -71,6 +71,17 @@ export const API_ENDPOINTS = {
     BY_MINISTRY: (ministryId: string | number) => `/events/ministry/${ministryId}`,
     SESSIONS: (eventId: string | number) => `/events/${eventId}/sessions`,
     ATTENDEES: (eventId: string | number) => `/events/${eventId}/attendees`,
+    SESSION_DETAIL: (eventId: string | number, sessionId: string | number) =>
+      `/events/${eventId}/sessions/${sessionId}`,
+    SESSION_CHECK_IN: (eventId: string | number, sessionId: string | number) =>
+      `/events/${eventId}/sessions/${sessionId}/check-in`,
+    ATTENDEE_DETAIL: (eventId: string | number, attendanceId: string | number) =>
+      `/events/${eventId}/attendees/${attendanceId}`,
+    ATTENDEE_PAYMENTS: (eventId: string | number, attendanceId: string | number) =>
+      `/events/${eventId}/attendees/${attendanceId}/payments`,
+    ATTENDEE_QR: (eventId: string | number, attendanceId: string | number) =>
+      `/events/${eventId}/attendees/${attendanceId}/qr`,
+    FINANCIAL_SUMMARY: (eventId: string | number) => `/events/${eventId}/financial-summary`,
     PAYMENTS: (eventId: string | number) => `/events/${eventId}/payments`,
   },
   

@@ -1,5 +1,7 @@
 import { axiosInstance } from "@/shared/api/axios.config"
 import { API_ENDPOINTS } from "@/shared/api/enpoints"
+import { eventSessionsService } from "./event-sessions.service"
+import { eventAttendanceService } from "./event-attendance.service"
 import type {
   Event,
   EventFilters,
@@ -22,12 +24,19 @@ import type {
 function normalizeEvent(event: any): Event {
   if (!event) return event
 
-  // Extraer fecha y hora de created_at si date/time no están definidos
+  const nextSessionDate = event.next_session_date ?? null
+  const sessionsCount =
+    event.sessions_count !== undefined && event.sessions_count !== null
+      ? Number(event.sessions_count)
+      : undefined
+
+  // Extraer fecha y hora priorizando next_session_date y usando created_at solo como fallback
   let date = event.date || ""
   let time = event.time || ""
-  if (event.created_at && (!date || !time)) {
+  const sourceDate = nextSessionDate || event.created_at
+  if (sourceDate && (!date || !time)) {
     try {
-      const dt = new Date(event.created_at)
+      const dt = new Date(sourceDate)
       if (!isNaN(dt.getTime())) {
         if (!date) date = dt.toISOString().split("T")[0]
         if (!time) time = dt.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" })
@@ -72,6 +81,8 @@ function normalizeEvent(event: any): Event {
     responsible: event.responsible_email || event.responsible || "",
     created_at: event.created_at || new Date().toISOString(),
     updated_at: event.updated_at,
+    sessions_count: sessionsCount,
+    next_session_date: nextSessionDate,
     date,
     time,
   }
@@ -235,75 +246,52 @@ export const eventsService = {
     await axiosInstance.delete(API_ENDPOINTS.EVENTS.DELETE(id))
   },
 
-  // ========== Métodos de Sesiones / Asistentes (Compatibilidad Frontend) ==========
+  // ========== Delegación a Sesiones / Asistentes / Pagos / QR ==========
 
-  async getEventSessions(_eventId: string | number): Promise<EventSession[]> {
-    return []
+  async getEventSessions(eventId: string | number): Promise<EventSession[]> {
+    return eventSessionsService.getSessions(eventId)
   },
 
-  async createSession(_eventId: string | number, data: CreateSessionData): Promise<EventSession> {
-    return {
-      id: Date.now(),
-      title: data.title,
-      startDate: data.startDate,
-      endDate: data.endDate,
-      location: data.location,
-      capacity: data.capacity,
-      registered: 0,
-    }
+  async createSession(eventId: string | number, data: CreateSessionData): Promise<EventSession> {
+    return eventSessionsService.createSession(eventId, data)
   },
 
   async updateSession(
-    _eventId: string | number,
+    eventId: string | number,
     sessionId: string | number,
     data: UpdateSessionData
   ): Promise<EventSession> {
-    return {
-      id: sessionId,
-      title: data.title || "",
-      startDate: data.startDate || "",
-      endDate: data.endDate || "",
-      location: data.location || "",
-      capacity: data.capacity || 0,
-      registered: 0,
-    }
+    return eventSessionsService.updateSession(eventId, sessionId, data)
   },
 
-  async deleteSession(_eventId: string | number, _sessionId: string | number): Promise<void> {
-    return Promise.resolve()
+  async deleteSession(eventId: string | number, sessionId: string | number): Promise<void> {
+    return eventSessionsService.deleteSession(eventId, sessionId)
   },
 
-  async getEventAttendees(_eventId: string | number): Promise<Attendee[]> {
-    return []
+  async getEventAttendees(eventId: string | number): Promise<Attendee[]> {
+    return eventAttendanceService.getAttendees(eventId)
   },
 
-  async registerAttendee(_eventId: string | number, data: RegisterAttendeeData): Promise<Attendee> {
-    return {
-      id: Date.now(),
-      member: {
-        id: data.memberId,
-        name: "Miembro",
-        dni: "",
-        cell: "",
-      },
-      status: "REGISTRADO",
-      paidStatus: data.paidStatus || "ASIGNADO",
-      amountPaid: data.amountPaid || 0,
-      qrCode: null,
-      confirmedAt: null,
-      sessionAttendance: [],
-    }
+  async registerAttendee(eventId: string | number, data: RegisterAttendeeData): Promise<Attendee> {
+    return eventAttendanceService.registerAttendee(eventId, data)
   },
 
-  async registerPayment(_eventId: string | number, _data: PaymentData): Promise<void> {
-    return Promise.resolve()
+  async registerPayment(eventId: string | number, data: PaymentData): Promise<void> {
+    await eventAttendanceService.registerPayment(eventId, data.attendeeId, {
+      type: data.type,
+      amount: data.amount,
+      receiptFile: data.receiptFile,
+      notes: data.notes,
+    })
   },
 
   async generateQRCode(eventId: string | number, attendeeId: string | number): Promise<string> {
-    return `QR-${eventId}-${attendeeId}-${Date.now()}`
+    const res = await eventAttendanceService.getAttendeeQR(eventId, attendeeId)
+    return res.qr_code
   },
 
-  async scanQRCode(_eventId: string | number, _sessionId: string | number, _qrCode: string): Promise<Attendee> {
-    throw new Error("El módulo de escaneo de QR no está habilitado actualmente en el backend")
+  async scanQRCode(eventId: string | number, sessionId: string | number, qrCode: string): Promise<Attendee> {
+    const res = await eventAttendanceService.checkInSession(eventId, sessionId, { qr_code: qrCode })
+    return res.attendee
   },
 }

@@ -1,39 +1,77 @@
+import { useEffect, useState } from "react"
+import { useNavigate } from "react-router-dom"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/components/ui/card"
 import { Badge } from "@/shared/components/ui/badge"
 import { useNotifications } from "@/shared/contexts/notifications-context"
+import { formatDateShort } from "@/shared/lib/date-utils"
+import { eventsService } from "@/modules/events/services/events.service"
+import type { Event, EventStats } from "@/modules/events/types"
 import { Users, UserCircle, Calendar, DollarSign, TrendingUp, TrendingDown } from "lucide-react"
 
 export function AdminDashboard() {
+  const navigate = useNavigate()
   const { notifications } = useNotifications()
   const recentNotifications = notifications.slice(0, 6)
+  const [eventStats, setEventStats] = useState<EventStats | null>(null)
+  const [upcomingEvents, setUpcomingEvents] = useState<Event[]>([])
+
+  useEffect(() => {
+    let active = true
+
+    const loadEventsDashboard = async () => {
+      try {
+        const [statsRes, eventsRes] = await Promise.all([
+          eventsService.getEventStats(),
+          eventsService.getAllEvents({ limit: 5 }),
+        ])
+        if (!active) return
+        setEventStats(statsRes)
+        setUpcomingEvents(eventsRes)
+      } catch {
+        // Manejo silencioso de errores para mantener el dashboard disponible
+      }
+    }
+
+    loadEventsDashboard()
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   const stats = [
     {
       title: "Total Usuarios",
       value: "156",
       change: "+12%",
-      trend: "up",
+      trend: "up" as const,
+      subtitle: null as string | null,
       icon: Users,
     },
     {
       title: "Miembros Activos",
       value: "342",
       change: "+8%",
-      trend: "up",
+      trend: "up" as const,
+      subtitle: null as string | null,
       icon: UserCircle,
     },
     {
-      title: "Eventos Este Mes",
-      value: "24",
-      change: "+3",
-      trend: "up",
+      title: "Eventos Activos",
+      value: eventStats ? String(eventStats.active_events) : "0",
+      change: eventStats ? `${eventStats.planned_events} planificados` : "0 planificados",
+      trend: "up" as const,
+      subtitle: eventStats
+        ? `${eventStats.planned_events} planificados · ${eventStats.total_events} en total`
+        : "Sin eventos registrados",
       icon: Calendar,
     },
     {
       title: "Ingresos Mensuales",
       value: "$12,450",
       change: "-5%",
-      trend: "down",
+      trend: "down" as const,
+      subtitle: null as string | null,
       icon: DollarSign,
     },
   ]
@@ -58,12 +96,16 @@ export function AdminDashboard() {
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold">{stat.value}</div>
-                <p
-                  className={`text-xs flex items-center gap-1 ${stat.trend === "up" ? "text-green-600" : "text-red-600"}`}
-                >
-                  <TrendIcon className="h-3 w-3" />
-                  {stat.change} desde el mes pasado
-                </p>
+                {stat.subtitle ? (
+                  <p className="text-xs text-muted-foreground mt-1">{stat.subtitle}</p>
+                ) : (
+                  <p
+                    className={`text-xs flex items-center gap-1 ${stat.trend === "up" ? "text-green-600" : "text-red-600"}`}
+                  >
+                    <TrendIcon className="h-3 w-3" />
+                    {stat.change} desde el mes pasado
+                  </p>
+                )}
               </CardContent>
             </Card>
           )
@@ -102,23 +144,40 @@ export function AdminDashboard() {
         <Card>
           <CardHeader>
             <CardTitle>Próximos Eventos</CardTitle>
-            <CardDescription>Eventos programados esta semana</CardDescription>
+            <CardDescription>Eventos recientes y programados</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="space-y-4">
-              {[
-                { name: "Servicio Dominical", date: "Dom, 26 Ene", time: "9:00 AM" },
-                { name: "Reunión de Oración", date: "Mié, 29 Ene", time: "7:00 PM" },
-                { name: "Reunión Juvenil", date: "Sáb, 1 Feb", time: "6:00 PM" },
-              ].map((event, i) => (
-                <div key={i} className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-medium">{event.name}</p>
-                    <p className="text-xs text-muted-foreground">{event.date}</p>
-                  </div>
-                  <span className="text-sm text-muted-foreground">{event.time}</span>
-                </div>
-              ))}
+              {upcomingEvents.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No hay eventos próximos programados.</p>
+              ) : (
+                upcomingEvents.map((event) => {
+                  const displayDate = event.next_session_date
+                    ? formatDateShort(event.next_session_date)
+                    : event.created_at
+                      ? formatDateShort(event.created_at)
+                      : "Sin fecha"
+
+                  return (
+                    <div
+                      key={String(event.id)}
+                      onClick={() => navigate(`/admin/events/${event.id}`)}
+                      className="flex items-center justify-between gap-3 rounded-md p-2 -mx-2 cursor-pointer hover:bg-muted/50 transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium truncate">{event.title}</p>
+                        <p className="text-xs text-muted-foreground truncate">
+                          {displayDate}
+                          {event.location ? ` · ${event.location}` : ""}
+                        </p>
+                      </div>
+                      <Badge variant="outline" className="shrink-0">
+                        {event.status}
+                      </Badge>
+                    </div>
+                  )
+                })
+              )}
             </div>
           </CardContent>
         </Card>

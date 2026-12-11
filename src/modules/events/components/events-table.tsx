@@ -24,6 +24,8 @@ interface EventsTableProps {
   onSearchChange: (query: string) => void
   onEdit: (event: Event) => void
   onDelete: (eventId: string | number) => void
+  canEdit?: boolean
+  canDelete?: boolean
 }
 
 const statusColors: Record<EventStatus, "secondary" | "default" | "outline" | "destructive"> = {
@@ -33,9 +35,18 @@ const statusColors: Record<EventStatus, "secondary" | "default" | "outline" | "d
   CANCELADO: "destructive",
 }
 
-export function EventsTable({ events, searchQuery, onSearchChange, onEdit, onDelete }: EventsTableProps) {
+export function EventsTable({
+  events,
+  searchQuery,
+  onSearchChange,
+  onEdit,
+  onDelete,
+  canEdit = true,
+  canDelete = true,
+}: EventsTableProps) {
   const navigate = useNavigate()
   const [eventToDelete, setEventToDelete] = useState<Event | null>(null)
+  const showActions = canEdit || canDelete
 
   const filteredEvents = events.filter((event) => {
     const query = searchQuery.toLowerCase()
@@ -70,18 +81,18 @@ export function EventsTable({ events, searchQuery, onSearchChange, onEdit, onDel
           <TableHeader>
             <TableRow>
               <TableHead>Evento</TableHead>
-              <TableHead>Fecha Creación</TableHead>
+              <TableHead>Fecha / Próxima Sesión</TableHead>
               <TableHead>Ubicación</TableHead>
               <TableHead>Capacidad / Asistentes</TableHead>
               <TableHead>Tipo / Costo</TableHead>
               <TableHead>Estado</TableHead>
-              <TableHead className="text-right">Acciones</TableHead>
+              {showActions && <TableHead className="text-right">Acciones</TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
             {filteredEvents.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
+                <TableCell colSpan={showActions ? 7 : 6} className="h-24 text-center text-muted-foreground">
                   No se encontraron eventos.
                 </TableCell>
               </TableRow>
@@ -110,9 +121,31 @@ export function EventsTable({ events, searchQuery, onSearchChange, onEdit, onDel
                     <TableCell>
                       <div className="flex items-center gap-2">
                         <Calendar className="h-4 w-4 text-muted-foreground shrink-0" />
-                        <span className="text-sm">
-                          {event.created_at ? formatDateShort(event.created_at) : event.date || "N/A"}
-                        </span>
+                        <div className="flex flex-col">
+                          {event.next_session_date ? (
+                            <>
+                              <span className="text-sm font-medium">
+                                {formatDateShort(event.next_session_date)}
+                              </span>
+                              <span className="text-xs text-muted-foreground">
+                                {event.sessions_count
+                                  ? `${event.sessions_count} ${event.sessions_count === 1 ? "sesión" : "sesiones"}`
+                                  : "Próxima sesión"}
+                              </span>
+                            </>
+                          ) : event.created_at ? (
+                            <>
+                              <span className="text-sm">
+                                {formatDateShort(event.created_at)}
+                              </span>
+                              <span className="text-xs text-muted-foreground">
+                                Sin sesiones
+                              </span>
+                            </>
+                          ) : (
+                            <span className="text-sm text-muted-foreground">Sin sesiones</span>
+                          )}
+                        </div>
                       </div>
                     </TableCell>
                     <TableCell>
@@ -150,29 +183,35 @@ export function EventsTable({ events, searchQuery, onSearchChange, onEdit, onDel
                         {event.status}
                       </Badge>
                     </TableCell>
-                    <TableCell className="text-right">
-                      <div
-                        className="flex justify-end gap-1"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Editar evento"
-                          onClick={() => onEdit(event)}
+                    {showActions && (
+                      <TableCell className="text-right">
+                        <div
+                          className="flex justify-end gap-1"
+                          onClick={(e) => e.stopPropagation()}
                         >
-                          <Edit className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Eliminar evento"
-                          onClick={() => setEventToDelete(event)}
-                        >
-                          <Trash2 className="h-4 w-4 text-destructive" />
-                        </Button>
-                      </div>
-                    </TableCell>
+                          {canEdit && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title="Editar evento"
+                              onClick={() => onEdit(event)}
+                            >
+                              <Edit className="h-4 w-4" />
+                            </Button>
+                          )}
+                          {canDelete && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title="Eliminar evento"
+                              onClick={() => setEventToDelete(event)}
+                            >
+                              <Trash2 className="h-4 w-4 text-destructive" />
+                            </Button>
+                          )}
+                        </div>
+                      </TableCell>
+                    )}
                   </TableRow>
                 )
               })
