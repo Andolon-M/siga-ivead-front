@@ -1,5 +1,4 @@
 import { PhoneWhatsAppLink } from "@/shared/components/phone-whatsapp-link"
-import { Badge } from "@/shared/components/ui/badge"
 import { Button } from "@/shared/components/ui/button"
 import {
   Table,
@@ -9,15 +8,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/shared/components/ui/table"
-import { CheckCircle2, XCircle, Clock, Trash2 } from "lucide-react"
-import { format } from "date-fns"
-import { es } from "date-fns/locale"
+import { Trash2 } from "lucide-react"
 import type { ServiceAssignment } from "../types"
 
 interface AssignmentsTableProps {
   assignments: ServiceAssignment[]
-  onConfirm?: (assignmentId: string) => void
-  onCancel?: (assignmentId: string) => void
   onDelete?: (assignmentId: string) => void
   isLoading?: boolean
 }
@@ -34,17 +29,8 @@ const ROLE_LABELS: Record<string, string> = {
   OTRO: "Otro",
 }
 
-const STATUS_CONFIG = {
-  ASIGNADO: { label: "ASIGNADO", variant: "secondary" as const, icon: Clock },
-  CONFIRMADO: { label: "Confirmado", variant: "default" as const, icon: CheckCircle2 },
-  CANCELADO: { label: "Cancelado", variant: "destructive" as const, icon: XCircle },
-  COMPLETADO: { label: "Completado", variant: "outline" as const, icon: CheckCircle2 },
-}
-
 export function AssignmentsTable({
   assignments,
-  onConfirm,
-  onCancel,
   onDelete,
   isLoading,
 }: AssignmentsTableProps) {

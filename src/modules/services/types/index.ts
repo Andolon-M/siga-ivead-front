@@ -56,24 +56,24 @@ export interface RequiredRole {
 
 export interface MeetingSession {
   id: string
-  recurring_meeting_id?: string
+  recurring_meeting_id?: string | null
   // El backend devuelve "recurring_meetings" (plural)
   recurring_meetings?: {
     id: string
     name: string
     location: string
-    duration_minutes: number
+    duration_minutes?: number
+    recurrence_type?: RecurrenceType
     description?: string | null
     start_time?: string
     day_of_week?: DayOfWeek
-  }
+  } | null
   session_date: string
   start_time: string
   end_time: string
   status: SessionStatus
   is_santa_cena?: boolean
   actual_attendance?: number | null
-  actual_location?: string | null
   notes?: string | null
   assignments_count?: number
   attendances_count?: number
@@ -98,7 +98,6 @@ export interface ServiceAssignment {
   }
   member_id: string
   member?: MemberRef
-  confirmed_at?: string | null
   notes?: string | null
 }
 
@@ -148,12 +147,22 @@ export interface GenerateSessionsRequest {
 }
 
 export interface CreateSessionRequest {
-  recurring_meeting_id: string
+  recurring_meeting_id?: string
   session_date: string
   start_time: string
   end_time: string
+  is_santa_cena?: boolean
   notes?: string
-  actual_location?: string
+}
+
+export interface UpdateSessionRequest {
+  session_date?: string
+  start_time?: string
+  end_time?: string
+  status?: SessionStatus
+  is_santa_cena?: boolean
+  actual_attendance?: number | null
+  notes?: string
 }
 
 export interface CreateAssignmentRequest {

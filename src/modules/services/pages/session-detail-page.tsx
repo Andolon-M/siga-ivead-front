@@ -1,10 +1,23 @@
 import { useState, useEffect } from "react"
 import { useParams, useNavigate } from "react-router-dom"
+import { toast } from "sonner"
 import { Button } from "@/shared/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/shared/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/components/ui/tabs"
 import { Badge } from "@/shared/components/ui/badge"
-import { ArrowLeft, Plus, Calendar, Clock, MapPin, Users, CheckCircle2, ListMusic } from "lucide-react"
+import {
+  ArrowLeft,
+  Plus,
+  Calendar,
+  Clock,
+  MapPin,
+  Users,
+  CheckCircle2,
+  ListMusic,
+  Pencil,
+  Trash2,
+  FileText,
+} from "lucide-react"
 import { format } from "date-fns"
 import { es } from "date-fns/locale"
 import { meetingsService } from "../services/meetings.service"
@@ -15,8 +28,15 @@ import { RolesTable } from "../components/roles-table"
 import { AssignMemberDialog } from "../components/assign-member-dialog"
 import { AssignmentsTable } from "../components/assignments-table"
 import { SessionSongsTab } from "../components/session-songs-tab"
+import { EditSessionDialog } from "../components/edit-session-dialog"
 import { extractDateOnly, formatTimeFromISO } from "@/shared/lib/date-utils"
-import type { MeetingSession, CreateRequiredRoleRequest, CreateAssignmentRequest } from "../types"
+import { getApiErrorMessage } from "../lib/session-time.utils"
+import type {
+  MeetingSession,
+  CreateRequiredRoleRequest,
+  CreateAssignmentRequest,
+  UpdateSessionRequest,
+} from "../types"
 
 export function SessionDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -25,19 +45,17 @@ export function SessionDetailPage() {
   const [isLoadingSession, setIsLoadingSession] = useState(true)
   const [isCreateRoleOpen, setIsCreateRoleOpen] = useState(false)
   const [isAssignMemberOpen, setIsAssignMemberOpen] = useState(false)
+  const [isEditSessionOpen, setIsEditSessionOpen] = useState(false)
 
   const recurringMeetingId = session?.recurring_meeting_id ?? session?.recurring_meetings?.id
 
-  const { roles, createRole, deleteRole, refetch: refetchRoles } = useRequiredRoles(recurringMeetingId)
+  const { roles, createRole, deleteRole } = useRequiredRoles(recurringMeetingId)
   const {
     assignments,
     createAssignment,
-    confirmAssignment,
-    cancelAssignment,
     deleteAssignment,
-    refetch: refetchAssignments,
   } = useSessionAssignments(id)
-  const { isComplete } = useRolesComplete(id)
+  const { isComplete, refetch: refetchRolesComplete } = useRolesComplete(id)
 
   useEffect(() => {
     if (id) {
@@ -53,38 +71,70 @@ export function SessionDetailPage() {
       setSession(data)
     } catch (error) {
       console.error("Error al cargar sesión:", error)
+      toast.error(getApiErrorMessage(error, "Error al cargar la sesión"))
     } finally {
       setIsLoadingSession(false)
     }
   }
 
+  const handleUpdateSession = async (sessionId: string, data: UpdateSessionRequest) => {
+    await meetingsService.updateSession(sessionId, data)
+    await fetchSession()
+  }
+
+  const handleDeleteSession = async () => {
+    if (!session) return
+    if (!confirm("¿Eliminar esta sesión del calendario? Esta acción no se puede deshacer.")) {
+      return
+    }
+    try {
+      await meetingsService.deleteSession(session.id)
+      toast.success("Sesión eliminada exitosamente")
+      navigate("/admin/services")
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, "Error al eliminar la sesión"))
+    }
+  }
+
   const handleCreateRole = async (data: CreateRequiredRoleRequest) => {
     await createRole(data)
+    await refetchRolesComplete()
     setIsCreateRoleOpen(false)
+    toast.success("Rol agregado exitosamente")
   }
 
   const handleAssignMember = async (data: CreateAssignmentRequest) => {
     await createAssignment(data)
+    await refetchRolesComplete()
     setIsAssignMemberOpen(false)
-  }
-
-  const handleConfirmAssignment = async (assignmentId: string) => {
-    await confirmAssignment(assignmentId)
-  }
-
-  const handleCancelAssignment = async (assignmentId: string) => {
-    await cancelAssignment(assignmentId, "Cancelado por el coordinador")
+    toast.success("Miembro asignado exitosamente")
   }
 
   const handleDeleteRole = async (roleId: string) => {
-    if (confirm("¿Eliminar este rol? Las asignaciones existentes no se eliminarán.")) {
-      await deleteRole(roleId)
+    if (
+      confirm(
+        "¿Eliminar este rol? También se eliminarán las asignaciones existentes vinculadas a este rol."
+      )
+    ) {
+      try {
+        await deleteRole(roleId)
+        await refetchRolesComplete()
+        toast.success("Rol eliminado")
+      } catch (error) {
+        toast.error(getApiErrorMessage(error, "Error al eliminar el rol"))
+      }
     }
   }
 
   const handleDeleteAssignment = async (assignmentId: string) => {
     if (confirm("¿Eliminar esta asignación?")) {
-      await deleteAssignment(assignmentId)
+      try {
+        await deleteAssignment(assignmentId)
+        await refetchRolesComplete()
+        toast.success("Asignación eliminada")
+      } catch (error) {
+        toast.error(getApiErrorMessage(error, "Error al eliminar la asignación"))
+      }
     }
   }
 
@@ -101,7 +151,7 @@ export function SessionDetailPage() {
       <div className="p-8 text-center">
         <p className="text-muted-foreground">Sesión no encontrada</p>
         <Button onClick={() => navigate("/admin/services")} className="mt-4">
-          Volver a Servicios
+          Volver a Cultos
         </Button>
       </div>
     )
@@ -110,22 +160,37 @@ export function SessionDetailPage() {
   const meeting = session.recurring_meetings
   const dateStr = extractDateOnly(session.session_date)
   const timeStr = formatTimeFromISO(session.start_time)
+  const endTimeStr = formatTimeFromISO(session.end_time)
   const formattedDate = dateStr
     ? format(new Date(dateStr + "T12:00:00"), "EEEE, d 'de' MMMM 'de' yyyy", { locale: es })
     : ""
 
+  const durationMinutes = (() => {
+    const diff = Math.round(
+      (new Date(session.end_time).getTime() - new Date(session.start_time).getTime()) / 60_000
+    )
+    return diff > 0 ? diff : (meeting?.duration_minutes ?? 0)
+  })()
+
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center gap-4">
-        <Button variant="ghost" size="icon" onClick={() => navigate("/admin/services")}>
-          <ArrowLeft className="h-4 w-4" />
-        </Button>
-        <div className="flex-1">
-          <h1 className="text-3xl font-bold">{meeting?.name ?? "Sesión"} <span className="text-primary">{session.is_santa_cena ? "Santa Cena" : ""}</span></h1>
-          <p className="text-muted-foreground capitalize">{formattedDate}</p>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+        <div className="flex items-center gap-3 flex-1 min-w-0">
+          <Button variant="ghost" size="icon" onClick={() => navigate("/admin/services")}>
+            <ArrowLeft className="h-4 w-4" />
+          </Button>
+          <div className="min-w-0">
+            <h1 className="text-2xl sm:text-3xl font-bold truncate">
+              {meeting?.name ?? "Sesión"}{" "}
+              {session.is_santa_cena && (
+                <span className="text-primary text-lg sm:text-2xl">• Santa Cena</span>
+              )}
+            </h1>
+            <p className="text-muted-foreground capitalize">{formattedDate}</p>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {isComplete ? (
             <Badge variant="default" className="gap-1">
               <CheckCircle2 className="h-3 w-3" />
@@ -135,6 +200,13 @@ export function SessionDetailPage() {
             <Badge variant="secondary">Roles incompletos</Badge>
           )}
           <Badge variant="outline">{session.status}</Badge>
+          <Button variant="outline" size="sm" onClick={() => setIsEditSessionOpen(true)}>
+            <Pencil className="h-4 w-4 mr-1.5" />
+            Editar
+          </Button>
+          <Button variant="ghost" size="icon" onClick={handleDeleteSession} title="Eliminar sesión">
+            <Trash2 className="h-4 w-4 text-destructive" />
+          </Button>
         </div>
       </div>
 
@@ -142,52 +214,66 @@ export function SessionDetailPage() {
       <Card>
         <CardHeader>
           <CardTitle>Información de la Sesión</CardTitle>
-          <p className="text-sm text-muted-foreground">{meeting?.description}</p>
+          {meeting?.description && (
+            <p className="text-sm text-muted-foreground">{meeting.description}</p>
+          )}
         </CardHeader>
         <CardContent>
           <div className="grid gap-4 md:grid-cols-3">
             <div className="flex items-center gap-3">
-              <Calendar className="h-5 w-5 text-muted-foreground" />
+              <Calendar className="h-5 w-5 text-muted-foreground shrink-0" />
               <div>
                 <p className="text-sm font-medium">Fecha</p>
-                <p className="text-sm text-muted-foreground">{formattedDate}</p>
+                <p className="text-sm text-muted-foreground capitalize">{formattedDate}</p>
               </div>
             </div>
             <div className="flex items-center gap-3">
-              <Clock className="h-5 w-5 text-muted-foreground" />
+              <Clock className="h-5 w-5 text-muted-foreground shrink-0" />
               <div>
-                <p className="text-sm font-medium">Hora</p>
-                <p className="text-sm text-muted-foreground">{timeStr}</p>
-              </div>
-              <div>
-                <p className="text-sm font-medium">Duración</p>
+                <p className="text-sm font-medium">Horario</p>
                 <p className="text-sm text-muted-foreground">
+                  {timeStr} - {endTimeStr} (
                   {(() => {
-                    const mins = meeting?.duration_minutes ?? 0
-                    const h = Math.floor(mins / 60)
-                    const m = mins % 60
-                    if (h > 0 && m > 0) return `${h} h ${m} min`
+                    const h = Math.floor(durationMinutes / 60)
+                    const m = durationMinutes % 60
+                    if (h > 0 && m > 0) return `${h}h ${m}m`
                     if (h > 0) return `${h} ${h === 1 ? "hora" : "horas"}`
-                    return `${mins} min`
+                    return `${durationMinutes} min`
                   })()}
+                  )
                 </p>
               </div>
             </div>
             <div className="flex items-center gap-3">
-              <MapPin className="h-5 w-5 text-muted-foreground" />
+              <MapPin className="h-5 w-5 text-muted-foreground shrink-0" />
               <div>
                 <p className="text-sm font-medium">Ubicación</p>
                 <p className="text-sm text-muted-foreground">
-                  {session.actual_location || meeting?.location || "Sin ubicación"}
+                  {meeting?.location || "Sin ubicación"}
                 </p>
               </div>
             </div>
           </div>
-          <div className="mt-4 flex items-center gap-6 text-sm text-muted-foreground">
+          <div className="mt-4 flex flex-wrap items-center gap-6 text-sm text-muted-foreground">
             <div className="flex items-center gap-2">
               <Users className="h-4 w-4" />
               <span>{assignments.length} asignaciones</span>
             </div>
+            {session.actual_attendance !== null && session.actual_attendance !== undefined && (
+              <div className="flex items-center gap-2">
+                <Users className="h-4 w-4 text-primary" />
+                <span>
+                  Asistencia real:{" "}
+                  <strong className="text-foreground">{session.actual_attendance}</strong>
+                </span>
+              </div>
+            )}
+            {session.notes && (
+              <div className="flex items-center gap-2">
+                <FileText className="h-4 w-4" />
+                <span>{session.notes}</span>
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -219,15 +305,16 @@ export function SessionDetailPage() {
                 Miembros asignados a roles en esta sesión
               </p>
             </div>
-            <Button onClick={() => setIsAssignMemberOpen(true)} disabled={roles.length === 0}>
+            <Button
+              onClick={() => setIsAssignMemberOpen(true)}
+              disabled={roles.length === 0 || !recurringMeetingId}
+            >
               <Plus className="h-4 w-4 mr-2" />
               Asignar Miembro
             </Button>
           </div>
           <AssignmentsTable
             assignments={assignments}
-            onConfirm={handleConfirmAssignment}
-            onCancel={handleCancelAssignment}
             onDelete={handleDeleteAssignment}
           />
         </TabsContent>
@@ -240,14 +327,14 @@ export function SessionDetailPage() {
                 Define qué roles se necesitan para esta reunión
               </p>
             </div>
-            <Button onClick={() => setIsCreateRoleOpen(true)}>
+            <Button onClick={() => setIsCreateRoleOpen(true)} disabled={!recurringMeetingId}>
               <Plus className="h-4 w-4 mr-2" />
               Agregar Rol
             </Button>
           </div>
           <RolesTable roles={roles} onDelete={handleDeleteRole} />
           <p className="text-xs text-muted-foreground">
-            Los roles se aplican a todas las sesiones de esta reunión recurrente
+            Los roles se aplican a todas las sesiones de esta reunión
           </p>
         </TabsContent>
       </Tabs>
@@ -264,6 +351,13 @@ export function SessionDetailPage() {
         onOpenChange={setIsAssignMemberOpen}
         roles={roles}
         onSubmit={handleAssignMember}
+      />
+
+      <EditSessionDialog
+        open={isEditSessionOpen}
+        onOpenChange={setIsEditSessionOpen}
+        session={session}
+        onSubmit={handleUpdateSession}
       />
     </div>
   )

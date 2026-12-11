@@ -4,6 +4,8 @@ import type {
   MeetingSession,
   SessionFilters,
   GenerateSessionsRequest,
+  CreateSessionRequest,
+  UpdateSessionRequest,
 } from "../types"
 
 export function useSessions(filters?: SessionFilters) {
@@ -30,6 +32,8 @@ export function useSessions(filters?: SessionFilters) {
     filters?.status,
     filters?.date_from,
     filters?.date_to,
+    filters?.limit,
+    filters?.offset,
   ])
 
   useEffect(() => {
@@ -45,6 +49,32 @@ export function useSessions(filters?: SessionFilters) {
     [fetchSessions]
   )
 
+  const createSession = useCallback(
+    async (data: CreateSessionRequest) => {
+      const result = await meetingsService.createSession(data)
+      await fetchSessions()
+      return result
+    },
+    [fetchSessions]
+  )
+
+  const updateSession = useCallback(
+    async (id: string, data: UpdateSessionRequest) => {
+      const result = await meetingsService.updateSession(id, data)
+      await fetchSessions()
+      return result
+    },
+    [fetchSessions]
+  )
+
+  const deleteSession = useCallback(
+    async (id: string) => {
+      await meetingsService.deleteSession(id)
+      await fetchSessions()
+    },
+    [fetchSessions]
+  )
+
   return {
     sessions,
     total,
@@ -52,5 +82,8 @@ export function useSessions(filters?: SessionFilters) {
     error,
     refetch: fetchSessions,
     generateSessions,
+    createSession,
+    updateSession,
+    deleteSession,
   }
 }
