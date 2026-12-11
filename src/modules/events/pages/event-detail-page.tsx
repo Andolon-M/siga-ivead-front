@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { useParams, useNavigate } from "react-router-dom"
+import { toast } from "sonner"
 import { Button } from "@/shared/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/components/ui/tabs"
@@ -16,6 +17,13 @@ import {
   AlertDialogTitle,
 } from "@/shared/components/ui/alert-dialog"
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/shared/components/ui/dropdown-menu"
+import {
   ArrowLeft,
   Users,
   DollarSign,
@@ -28,6 +36,9 @@ import {
   Loader2,
   PlayCircle,
   XCircle,
+  MoreVertical,
+  Globe,
+  Lock,
 } from "lucide-react"
 import { usePermission } from "@/shared/hooks/use-permission"
 import { useEvent } from "../hooks/use-event"
@@ -47,12 +58,22 @@ import type {
   UpdateEventRequest,
   UpdateSessionData,
 } from "../types"
+import {
+  EVENT_STATUS_LABELS,
+  MEMBER_STATUS_LABELS,
+  getAvailableStatusTransitions,
+} from "../types"
 
 const eventStatusColors: Record<EventStatus, "secondary" | "default" | "outline" | "destructive"> = {
   PLANIFICADO: "secondary",
   ACTIVO: "default",
+  EN_CURSO: "default",
   FINALIZADO: "outline",
   CANCELADO: "destructive",
+}
+
+const eventStatusExtraClasses: Partial<Record<EventStatus, string>> = {
+  EN_CURSO: "bg-blue-600 text-white hover:bg-blue-600/90 border-transparent",
 }
 
 export function EventDetailPage() {
@@ -115,8 +136,13 @@ export function EventDetailPage() {
   }
 
   const handleCreateSession = async (data: CreateSessionData) => {
+    const wasSingleSession = !event?.has_multiple_sessions
+    const previousCount = sessions.length
     await createSession(data)
     await refetchEvent()
+    if (wasSingleSession && previousCount >= 1) {
+      toast.info("El evento ahora cuenta con múltiples sesiones; el modo de sesión única se desactivó automáticamente.")
+    }
   }
 
   const handleUpdateSession = async (sessionId: string | number, data: UpdateSessionData) => {
@@ -188,9 +214,34 @@ export function EventDetailPage() {
           <div>
             <div className="flex items-center gap-3 flex-wrap">
               <h1 className="text-2xl sm:text-3xl font-bold">{event.title}</h1>
-              <Badge variant={eventStatusColors[event.status] || "default"}>
-                {event.status}
+              <Badge
+                variant={eventStatusColors[event.status] || "default"}
+                className={eventStatusExtraClasses[event.status]}
+              >
+                {EVENT_STATUS_LABELS[event.status] || event.status}
               </Badge>
+              <Badge variant="outline" className="text-xs font-normal">
+                {event.has_multiple_sessions || sessions.length > 1 ? "Múltiples sesiones" : "Sesión única"}
+              </Badge>
+              {event.is_public !== false ? (
+                <Badge variant="outline" className="inline-flex items-center gap-1 text-xs font-normal">
+                  <Globe className="h-3 w-3" />
+                  Público general
+                </Badge>
+              ) : (
+                <Badge
+                  variant="outline"
+                  className="inline-flex items-center gap-1 text-xs font-normal border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                >
+                  <Lock className="h-3 w-3" />
+                  Solo:{" "}
+                  {event.allowed_member_statuses && event.allowed_member_statuses.length > 0
+                    ? event.allowed_member_statuses
+                        .map((st) => MEMBER_STATUS_LABELS[st] || st)
+                        .join(", ")
+                    : "Miembros seleccionados"}
+                </Badge>
+              )}
             </div>
             <p className="text-muted-foreground">
               {event.ministry_name || event.ministry || "Sin ministerio asignado"}
@@ -198,49 +249,7 @@ export function EventDetailPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {canUpdateEvent && event.status === "PLANIFICADO" && (
-            <>
-              <Button
-                variant="outline"
-                className="text-emerald-600 border-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/20"
-                onClick={() => handleQuickStatusChange("ACTIVO")}
-              >
-                <PlayCircle className="h-4 w-4 mr-2" />
-                Iniciar Evento
-              </Button>
-              <Button
-                variant="outline"
-                className="text-destructive border-destructive hover:bg-destructive/10"
-                onClick={() => handleQuickStatusChange("CANCELADO")}
-              >
-                <XCircle className="h-4 w-4 mr-2" />
-                Cancelar Evento
-              </Button>
-            </>
-          )}
-
-          {canUpdateEvent && event.status === "ACTIVO" && (
-            <>
-              <Button
-                variant="outline"
-                className="text-blue-600 border-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/20"
-                onClick={() => handleQuickStatusChange("FINALIZADO")}
-              >
-                <CheckCircle className="h-4 w-4 mr-2" />
-                Finalizar Evento
-              </Button>
-              <Button
-                variant="outline"
-                className="text-destructive border-destructive hover:bg-destructive/10"
-                onClick={() => handleQuickStatusChange("CANCELADO")}
-              >
-                <XCircle className="h-4 w-4 mr-2" />
-                Cancelar Evento
-              </Button>
-            </>
-          )}
-
+        <div className="flex items-center gap-2 shrink-0">
           {canUpdateEvent && (
             <Button variant="outline" onClick={() => setIsEditEventModalOpen(true)}>
               <Edit className="h-4 w-4 mr-2" />
@@ -248,16 +257,65 @@ export function EventDetailPage() {
             </Button>
           )}
 
-          {canDeleteEvent && (
-            <Button
-              variant="outline"
-              className="text-destructive hover:bg-destructive/10"
-              onClick={() => setIsDeleteDialogOpen(true)}
-              title="Eliminar evento"
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
-          )}
+          {(() => {
+            const availableTransitions = canUpdateEvent
+              ? getAvailableStatusTransitions(event.status)
+              : []
+            const hasTransitions = availableTransitions.length > 0
+
+            if (!hasTransitions && !canDeleteEvent) return null
+
+            return (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="icon" aria-label="Más opciones del evento">
+                    <MoreVertical className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-48">
+                  {availableTransitions.map((nextStatus) => {
+                    const config =
+                      nextStatus === "ACTIVO"
+                        ? {
+                            label: "Publicar Evento",
+                            icon: PlayCircle,
+                            className:
+                              "text-emerald-600 focus:text-emerald-600 dark:text-emerald-400",
+                          }
+                        : {
+                            label: "Cancelar Evento",
+                            icon: XCircle,
+                            className:
+                              "text-amber-600 focus:text-amber-600 dark:text-amber-500 dark:focus:text-amber-500",
+                          }
+                    const Icon = config.icon
+                    return (
+                      <DropdownMenuItem
+                        key={nextStatus}
+                        onClick={() => handleQuickStatusChange(nextStatus)}
+                        className={config.className}
+                      >
+                        <Icon className="h-4 w-4 mr-2" />
+                        {config.label}
+                      </DropdownMenuItem>
+                    )
+                  })}
+
+                  {hasTransitions && canDeleteEvent && <DropdownMenuSeparator />}
+
+                  {canDeleteEvent && (
+                    <DropdownMenuItem
+                      onClick={() => setIsDeleteDialogOpen(true)}
+                      className="text-destructive focus:text-destructive"
+                    >
+                      <Trash2 className="h-4 w-4 mr-2" />
+                      Eliminar Evento
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )
+          })()}
         </div>
       </div>
 
@@ -273,17 +331,18 @@ export function EventDetailPage() {
         <TabsContent value="details" className="space-y-4">
           <Card>
             <CardHeader>
-              <div className="flex items-center justify-between">
-                <CardTitle>Información del Evento</CardTitle>
-                {canUpdateEvent && (
-                  <Button variant="outline" onClick={() => setIsEditEventModalOpen(true)}>
-                    <Edit className="h-4 w-4 mr-2" />
-                    Editar
-                  </Button>
-                )}
-              </div>
+              <CardTitle>Información del Evento</CardTitle>
             </CardHeader>
             <CardContent className="space-y-6">
+              {(event.image_url || event.imageUrl) && (
+                <div className="rounded-lg overflow-hidden border bg-muted/20">
+                  <img
+                    src={event.image_url || event.imageUrl || ""}
+                    alt={`Imagen promocional de ${event.title}`}
+                    className="w-full max-h-72 object-cover"
+                  />
+                </div>
+              )}
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2 md:col-span-2">
                   <Label className="text-muted-foreground">Descripción</Label>
@@ -322,6 +381,30 @@ export function EventDetailPage() {
                   <div className="flex items-center gap-2">
                     <CalendarDays className="h-4 w-4 text-muted-foreground" />
                     <p>{sessions.length} sesiones programadas</p>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-muted-foreground">Audiencia</Label>
+                  <div className="flex items-center gap-2">
+                    {event.is_public !== false ? (
+                      <Badge variant="outline" className="inline-flex items-center gap-1 font-normal">
+                        <Globe className="h-3.5 w-3.5" />
+                        Público general
+                      </Badge>
+                    ) : (
+                      <Badge
+                        variant="outline"
+                        className="inline-flex items-center gap-1 font-normal border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                      >
+                        <Lock className="h-3.5 w-3.5" />
+                        Solo:{" "}
+                        {event.allowed_member_statuses && event.allowed_member_statuses.length > 0
+                          ? event.allowed_member_statuses
+                              .map((st) => MEMBER_STATUS_LABELS[st] || st)
+                              .join(", ")
+                          : "Miembros seleccionados"}
+                      </Badge>
+                    )}
                   </div>
                 </div>
               </div>
@@ -369,6 +452,8 @@ export function EventDetailPage() {
             loading={loadingSessions}
             defaultLocation={event.location}
             defaultCapacity={event.max_capacity}
+            defaultIsPublic={event.is_public ?? true}
+            defaultAllowedStatuses={event.allowed_member_statuses ?? null}
             canManage={canUpdateEvent}
             onCreate={handleCreateSession}
             onUpdate={handleUpdateSession}

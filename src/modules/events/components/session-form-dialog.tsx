@@ -2,6 +2,7 @@ import { useState, useEffect } from "react"
 import { Button } from "@/shared/components/ui/button"
 import { Input } from "@/shared/components/ui/input"
 import { Label } from "@/shared/components/ui/label"
+import { Textarea } from "@/shared/components/ui/textarea"
 import {
   Dialog,
   DialogContent,
@@ -10,8 +11,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/components/ui/dialog"
-import { Loader2 } from "lucide-react"
-import type { CreateSessionData, EventSession } from "../types"
+import { Switch } from "@/shared/components/ui/switch"
+import { Checkbox } from "@/shared/components/ui/checkbox"
+import { Globe, Loader2, Lock } from "lucide-react"
+import type { CreateSessionData, EventSession, MemberStatus } from "../types"
+import { MEMBER_STATUS_LABELS } from "../types"
+
+const MEMBER_STATUS_OPTIONS: MemberStatus[] = ["VISITANTE", "ASISTENTE", "ACTIVO", "INACTIVO"]
 
 export interface SessionFormDialogProps {
   open: boolean
@@ -19,6 +25,8 @@ export interface SessionFormDialogProps {
   session?: EventSession | null
   defaultLocation?: string
   defaultCapacity?: number | null
+  defaultIsPublic?: boolean
+  defaultAllowedStatuses?: MemberStatus[] | null
   onSubmit: (data: CreateSessionData) => Promise<void>
 }
 
@@ -57,6 +65,8 @@ export function SessionFormDialog({
   session,
   defaultLocation = "",
   defaultCapacity = null,
+  defaultIsPublic = true,
+  defaultAllowedStatuses = null,
   onSubmit,
 }: SessionFormDialogProps) {
   const isEditing = Boolean(session)
@@ -66,6 +76,9 @@ export function SessionFormDialog({
   const [endDate, setEndDate] = useState("")
   const [location, setLocation] = useState("")
   const [capacity, setCapacity] = useState("")
+  const [observations, setObservations] = useState("")
+  const [isPublic, setIsPublic] = useState(true)
+  const [allowedMemberStatuses, setAllowedMemberStatuses] = useState<MemberStatus[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
 
@@ -82,7 +95,15 @@ export function SessionFormDialog({
       setCapacity(
         session.capacity && session.capacity > 0 ? String(session.capacity) : ""
       )
+      setObservations(session.observations || "")
+      setIsPublic(session.is_public ?? true)
+      setAllowedMemberStatuses(
+        Array.isArray(session.allowed_member_statuses)
+          ? session.allowed_member_statuses
+          : []
+      )
     } else {
+      const inheritedPublic = defaultIsPublic ?? true
       setTitle("")
       setStartDate("")
       setEndDate("")
@@ -90,8 +111,15 @@ export function SessionFormDialog({
       setCapacity(
         defaultCapacity && defaultCapacity > 0 ? String(defaultCapacity) : ""
       )
+      setObservations("")
+      setIsPublic(inheritedPublic)
+      setAllowedMemberStatuses(
+        !inheritedPublic && Array.isArray(defaultAllowedStatuses)
+          ? defaultAllowedStatuses
+          : []
+      )
     }
-  }, [open, session, defaultLocation, defaultCapacity])
+  }, [open, session, defaultLocation, defaultCapacity, defaultIsPublic, defaultAllowedStatuses])
 
   const clearFieldError = (field: string) => {
     setErrors((prev) => {
@@ -155,6 +183,11 @@ export function SessionFormDialog({
       }
     }
 
+    if (!isPublic && allowedMemberStatuses.length === 0) {
+      nextErrors.allowed_member_statuses =
+        "Selecciona al menos un estado de miembro permitido"
+    }
+
     setErrors(nextErrors)
     return Object.keys(nextErrors).length === 0
   }
@@ -171,6 +204,9 @@ export function SessionFormDialog({
         endDate: dateTimeLocalToIso(endDate),
         location: location.trim(),
         capacity: capacity.trim() !== "" ? Number(capacity) : 0,
+        observations: observations.trim() || null,
+        is_public: isPublic,
+        allowed_member_statuses: isPublic ? null : allowedMemberStatuses,
       }
 
       await onSubmit(payload)
@@ -184,7 +220,7 @@ export function SessionFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[520px]">
+      <DialogContent className="sm:max-w-[520px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEditing ? "Editar Sesión" : "Nueva Sesión"}
@@ -294,6 +330,99 @@ export function SessionFormDialog({
             {errors.capacity && (
               <p className="text-xs text-destructive">{errors.capacity}</p>
             )}
+          </div>
+
+          {/* Audiencia de la sesión */}
+          <div className="rounded-lg border p-3.5 space-y-3 bg-muted/20">
+            <div className="flex items-center justify-between gap-4">
+              <div className="space-y-0.5">
+                <Label
+                  htmlFor="session-is-public-switch"
+                  className="text-sm font-medium flex items-center gap-2 cursor-pointer"
+                >
+                  {isPublic ? (
+                    <Globe className="h-4 w-4 text-primary" />
+                  ) : (
+                    <Lock className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                  )}
+                  Abierto a todo el público
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  {isPublic
+                    ? "Cualquier persona o miembro puede asistir a esta sesión."
+                    : "Restringido únicamente a los estados de miembro seleccionados."}
+                </p>
+              </div>
+              <Switch
+                id="session-is-public-switch"
+                checked={isPublic}
+                disabled={submitting}
+                onCheckedChange={(checked) => {
+                  setIsPublic(checked)
+                  if (checked) {
+                    clearFieldError("allowed_member_statuses")
+                  }
+                }}
+              />
+            </div>
+
+            {!isPublic && (
+              <div className="space-y-2 pt-1">
+                <Label className="text-xs font-medium text-muted-foreground">
+                  Estados de miembro permitidos *
+                </Label>
+                <div className="grid grid-cols-2 gap-2">
+                  {MEMBER_STATUS_OPTIONS.map((status) => {
+                    const checked = allowedMemberStatuses.includes(status)
+                    return (
+                      <label
+                        key={status}
+                        htmlFor={`session-audience-${status}`}
+                        className={`flex items-center gap-2.5 rounded-md border px-3 py-2 text-sm cursor-pointer transition-colors ${
+                          checked
+                            ? "border-primary bg-primary/5 font-medium"
+                            : "border-border hover:bg-muted/50"
+                        }`}
+                      >
+                        <Checkbox
+                          id={`session-audience-${status}`}
+                          checked={checked}
+                          disabled={submitting}
+                          onCheckedChange={(isChecked) => {
+                            setAllowedMemberStatuses((prev) =>
+                              isChecked
+                                ? prev.includes(status)
+                                  ? prev
+                                  : [...prev, status]
+                                : prev.filter((s) => s !== status)
+                            )
+                            clearFieldError("allowed_member_statuses")
+                          }}
+                        />
+                        <span>{MEMBER_STATUS_LABELS[status]}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+                {errors.allowed_member_statuses && (
+                  <p className="text-xs text-destructive">
+                    {errors.allowed_member_statuses}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="session-observations">Observaciones / Detalles (opcional)</Label>
+            <Textarea
+              id="session-observations"
+              rows={3}
+              placeholder="Ej: Requerimientos técnicos, materiales, temas a tratar o indicaciones para asistentes..."
+              value={observations}
+              onChange={(e) => setObservations(e.target.value)}
+              disabled={submitting}
+            />
           </div>
 
           <DialogFooter className="pt-2">

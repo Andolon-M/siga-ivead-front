@@ -12,10 +12,15 @@ import {
   DialogTitle,
 } from "@/shared/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/components/ui/select"
-import { DollarSign, Loader2 } from "lucide-react"
+import { Switch } from "@/shared/components/ui/switch"
+import { Checkbox } from "@/shared/components/ui/checkbox"
+import { Calendar, DollarSign, Globe, ImagePlus, Loader2, Lock, Trash2 } from "lucide-react"
 import { ministriesService } from "@/modules/ministries/services/ministries.service"
 import type { Ministry } from "@/modules/ministries/types"
-import type { CreateEventRequest } from "../types"
+import type { CreateEventRequest, MemberStatus } from "../types"
+import { MEMBER_STATUS_LABELS } from "../types"
+
+const MEMBER_STATUS_OPTIONS: MemberStatus[] = ["VISITANTE", "ASISTENTE", "ACTIVO", "INACTIVO"]
 
 interface CreateEventDialogProps {
   open: boolean
@@ -28,13 +33,20 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
   const [loadingMinistries, setLoadingMinistries] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [formErrors, setFormErrors] = useState<Record<string, string>>({})
+  const [imageFile, setImageFile] = useState<File | null>(null)
+  const [imagePreview, setImagePreview] = useState<string | null>(null)
+  const [hasMultipleSessions, setHasMultipleSessions] = useState(false)
+  const [sessionStartDate, setSessionStartDate] = useState("")
+  const [sessionEndDate, setSessionEndDate] = useState("")
+  const [sessionObservations, setSessionObservations] = useState("")
+  const [isPublic, setIsPublic] = useState(true)
+  const [allowedMemberStatuses, setAllowedMemberStatuses] = useState<MemberStatus[]>([])
 
   const [formData, setFormData] = useState<{
     title: string
     description: string
     location: string
     max_capacity?: number
-    image_url?: string
     has_price: boolean
     price?: number
     ministry_id?: string
@@ -43,11 +55,51 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
     description: "",
     location: "",
     max_capacity: undefined,
-    image_url: "",
     has_price: false,
     price: undefined,
     ministry_id: undefined,
   })
+
+  useEffect(() => {
+    return () => {
+      if (imagePreview) URL.revokeObjectURL(imagePreview)
+    }
+  }, [imagePreview])
+
+  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] || null
+    if (!file) return
+
+    const allowed = ["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"]
+    if (!allowed.includes(file.type)) {
+      setFormErrors((prev) => ({
+        ...prev,
+        image: "Solo se permiten imágenes JPG, PNG, WEBP o GIF",
+      }))
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setFormErrors((prev) => ({
+        ...prev,
+        image: "La imagen no puede superar los 5MB",
+      }))
+      return
+    }
+
+    if (imagePreview) URL.revokeObjectURL(imagePreview)
+    setImageFile(file)
+    setImagePreview(URL.createObjectURL(file))
+    setFormErrors((prev) => {
+      const { image, ...rest } = prev
+      return rest
+    })
+  }
+
+  const clearImage = () => {
+    if (imagePreview) URL.revokeObjectURL(imagePreview)
+    setImageFile(null)
+    setImagePreview(null)
+  }
 
   // Cargar ministerios cuando se abre el diálogo
   useEffect(() => {
@@ -112,11 +164,23 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
       }
     }
 
-    if (formData.image_url && formData.image_url.trim()) {
-      try {
-        new URL(formData.image_url.trim())
-      } catch {
-        errors.image_url = "Debe ser una URL válida (ej: https://...)"
+    if (!isPublic && allowedMemberStatuses.length === 0) {
+      errors.allowed_member_statuses = "Selecciona al menos un estado de miembro permitido"
+    }
+
+    if (!hasMultipleSessions) {
+      if (!sessionStartDate) {
+        errors.sessionStartDate = "La fecha y hora de inicio son requeridas"
+      }
+      if (!sessionEndDate) {
+        errors.sessionEndDate = "La fecha y hora de fin son requeridas"
+      }
+      if (sessionStartDate && sessionEndDate) {
+        const start = new Date(sessionStartDate)
+        const end = new Date(sessionEndDate)
+        if (end <= start) {
+          errors.sessionEndDate = "La fecha de fin debe ser posterior a la de inicio"
+        }
       }
     }
 
@@ -134,10 +198,22 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
         description: formData.description.trim(),
         location: formData.location.trim(),
         has_price: formData.has_price,
+        has_multiple_sessions: hasMultipleSessions,
+        is_public: isPublic,
+        allowed_member_statuses: isPublic ? null : allowedMemberStatuses,
         max_capacity: formData.max_capacity ? Number(formData.max_capacity) : undefined,
-        image_url: formData.image_url ? formData.image_url.trim() : undefined,
+        imageFile: imageFile ?? undefined,
         price: formData.has_price && formData.price ? Number(formData.price) : undefined,
         ministry_id: formData.ministry_id && formData.ministry_id !== "none" ? formData.ministry_id : undefined,
+        initial_session: !hasMultipleSessions
+          ? {
+              startDate: sessionStartDate,
+              endDate: sessionEndDate,
+              observations: sessionObservations.trim() || undefined,
+              is_public: isPublic,
+              allowed_member_statuses: isPublic ? null : allowedMemberStatuses,
+            }
+          : undefined,
       }
 
       await onSubmit(payload)
@@ -156,11 +232,17 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
       description: "",
       location: "",
       max_capacity: undefined,
-      image_url: "",
       has_price: false,
       price: undefined,
       ministry_id: undefined,
     })
+    setHasMultipleSessions(false)
+    setSessionStartDate("")
+    setSessionEndDate("")
+    setSessionObservations("")
+    setIsPublic(true)
+    setAllowedMemberStatuses([])
+    clearImage()
     setFormErrors({})
   }
 
@@ -329,22 +411,220 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
             </div>
           )}
 
-          {/* URL de imagen */}
-          <div className="col-span-2 space-y-1.5">
-            <Label htmlFor="image_url">URL de Imagen Promocional (opcional)</Label>
-            <Input
-              id="image_url"
-              type="url"
-              placeholder="https://ejemplo.com/afiche.jpg"
-              value={formData.image_url}
-              onChange={(e) => {
-                setFormData({ ...formData, image_url: e.target.value })
-                if (formErrors.image_url) setFormErrors({ ...formErrors, image_url: "" })
-              }}
-              className={formErrors.image_url ? "border-destructive" : ""}
-            />
-            {formErrors.image_url && (
-              <p className="text-xs text-destructive">{formErrors.image_url}</p>
+          {/* Audiencia / Público objetivo */}
+          <div className="col-span-2 rounded-lg border p-3.5 space-y-3 bg-muted/20">
+            <div className="flex items-center justify-between gap-4">
+              <div className="space-y-0.5">
+                <Label htmlFor="create-is-public-switch" className="text-sm font-medium flex items-center gap-2 cursor-pointer">
+                  {isPublic ? (
+                    <Globe className="h-4 w-4 text-primary" />
+                  ) : (
+                    <Lock className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                  )}
+                  Abierto a todo el público
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  {isPublic
+                    ? "Cualquier persona o miembro puede asistir a este evento."
+                    : "Restringido únicamente a los estados de miembro seleccionados."}
+                </p>
+              </div>
+              <Switch
+                id="create-is-public-switch"
+                checked={isPublic}
+                onCheckedChange={(checked) => {
+                  setIsPublic(checked)
+                  if (checked && formErrors.allowed_member_statuses) {
+                    setFormErrors((prev) => {
+                      const { allowed_member_statuses: _a, ...rest } = prev
+                      return rest
+                    })
+                  }
+                }}
+              />
+            </div>
+
+            {!isPublic && (
+              <div className="space-y-2 pt-1">
+                <Label className="text-xs font-medium text-muted-foreground">
+                  Estados de miembro permitidos *
+                </Label>
+                <div className="grid grid-cols-2 gap-2">
+                  {MEMBER_STATUS_OPTIONS.map((status) => {
+                    const checked = allowedMemberStatuses.includes(status)
+                    return (
+                      <label
+                        key={status}
+                        htmlFor={`create-audience-${status}`}
+                        className={`flex items-center gap-2.5 rounded-md border px-3 py-2 text-sm cursor-pointer transition-colors ${
+                          checked
+                            ? "border-primary bg-primary/5 font-medium"
+                            : "border-border hover:bg-muted/50"
+                        }`}
+                      >
+                        <Checkbox
+                          id={`create-audience-${status}`}
+                          checked={checked}
+                          onCheckedChange={(isChecked) => {
+                            setAllowedMemberStatuses((prev) =>
+                              isChecked
+                                ? prev.includes(status)
+                                  ? prev
+                                  : [...prev, status]
+                                : prev.filter((s) => s !== status)
+                            )
+                            if (formErrors.allowed_member_statuses) {
+                              setFormErrors((prev) => {
+                                const { allowed_member_statuses: _a, ...rest } = prev
+                                return rest
+                              })
+                            }
+                          }}
+                        />
+                        <span>{MEMBER_STATUS_LABELS[status]}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+                {formErrors.allowed_member_statuses && (
+                  <p className="text-xs text-destructive">{formErrors.allowed_member_statuses}</p>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Switch de Múltiples Sesiones vs Sesión Única */}
+          <div className="col-span-2 rounded-lg border p-3.5 space-y-3 bg-muted/20">
+            <div className="flex items-center justify-between gap-4">
+              <div className="space-y-0.5">
+                <Label htmlFor="multiple-sessions-switch" className="text-sm font-medium flex items-center gap-2 cursor-pointer">
+                  <Calendar className="h-4 w-4 text-primary" />
+                  Múltiples sesiones
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  {hasMultipleSessions
+                    ? "Activado: podrás agregar y gestionar múltiples sesiones desde el detalle del evento."
+                    : "Desactivado: el evento se creará con una sesión única definida aquí mismo."}
+                </p>
+              </div>
+              <Switch
+                id="multiple-sessions-switch"
+                checked={hasMultipleSessions}
+                onCheckedChange={(checked) => {
+                  setHasMultipleSessions(checked)
+                  if (checked) {
+                    setFormErrors((prev) => {
+                      const { sessionStartDate: _s, sessionEndDate: _e, ...rest } = prev
+                      return rest
+                    })
+                  }
+                }}
+              />
+            </div>
+
+            {!hasMultipleSessions && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div className="space-y-1.5">
+                  <Label htmlFor="session-start-date">Fecha y Hora de Inicio *</Label>
+                  <Input
+                    id="session-start-date"
+                    type="datetime-local"
+                    value={sessionStartDate}
+                    onChange={(e) => {
+                      setSessionStartDate(e.target.value)
+                      if (formErrors.sessionStartDate) {
+                        setFormErrors((prev) => ({ ...prev, sessionStartDate: "" }))
+                      }
+                    }}
+                    className={formErrors.sessionStartDate ? "border-destructive" : ""}
+                  />
+                  {formErrors.sessionStartDate && (
+                    <p className="text-xs text-destructive">{formErrors.sessionStartDate}</p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="session-end-date">Fecha y Hora de Fin *</Label>
+                  <Input
+                    id="session-end-date"
+                    type="datetime-local"
+                    value={sessionEndDate}
+                    onChange={(e) => {
+                      setSessionEndDate(e.target.value)
+                      if (formErrors.sessionEndDate) {
+                        setFormErrors((prev) => ({ ...prev, sessionEndDate: "" }))
+                      }
+                    }}
+                    className={formErrors.sessionEndDate ? "border-destructive" : ""}
+                  />
+                  {formErrors.sessionEndDate && (
+                    <p className="text-xs text-destructive">{formErrors.sessionEndDate}</p>
+                  )}
+                </div>
+
+                <div className="sm:col-span-2 space-y-1.5">
+                  <Label htmlFor="session-observations">Observaciones / Detalles de la sesión (opcional)</Label>
+                  <Textarea
+                    id="session-observations"
+                    rows={2}
+                    placeholder="Ej: Requerimientos técnicos, materiales, código de vestimenta o indicaciones..."
+                    value={sessionObservations}
+                    onChange={(e) => setSessionObservations(e.target.value)}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Imagen promocional (MinIO) */}
+          <div className="col-span-2 space-y-2">
+            <Label htmlFor="event-image">Imagen Promocional (opcional)</Label>
+            {imagePreview ? (
+              <div className="relative rounded-lg border overflow-hidden bg-muted/30">
+                <img
+                  src={imagePreview}
+                  alt="Vista previa de imagen promocional"
+                  className="w-full max-h-48 object-cover"
+                />
+                <div className="flex items-center justify-between px-3 py-2 bg-background/90 border-t text-xs">
+                  <span className="truncate text-muted-foreground">
+                    {imageFile?.name} ({((imageFile?.size || 0) / 1024).toFixed(1)} KB)
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={clearImage}
+                    className="h-7 text-destructive hover:text-destructive"
+                  >
+                    <Trash2 className="h-3.5 w-3.5 mr-1" />
+                    Quitar
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <label
+                htmlFor="event-image"
+                className={`flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-5 cursor-pointer transition-colors hover:bg-muted/40 ${
+                  formErrors.image ? "border-destructive" : "border-muted-foreground/25"
+                }`}
+              >
+                <ImagePlus className="h-8 w-8 text-muted-foreground" />
+                <div className="text-center">
+                  <p className="text-sm font-medium">Haz clic para subir una imagen promocional</p>
+                  <p className="text-xs text-muted-foreground">JPG, PNG, WEBP o GIF (máx. 5MB)</p>
+                </div>
+                <Input
+                  id="event-image"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  onChange={handleImageChange}
+                  className="hidden"
+                />
+              </label>
+            )}
+            {formErrors.image && (
+              <p className="text-xs text-destructive">{formErrors.image}</p>
             )}
           </div>
         </div>

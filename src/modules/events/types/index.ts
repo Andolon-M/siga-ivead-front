@@ -1,17 +1,36 @@
-export type EventStatus = "PLANIFICADO" | "ACTIVO" | "FINALIZADO" | "CANCELADO"
+export type EventStatus = "PLANIFICADO" | "ACTIVO" | "EN_CURSO" | "FINALIZADO" | "CANCELADO"
+
+export const EVENT_STATUS_LABELS: Record<EventStatus, string> = {
+  PLANIFICADO: "PLANIFICADO",
+  ACTIVO: "ACTIVO",
+  EN_CURSO: "EN CURSO",
+  FINALIZADO: "FINALIZADO",
+  CANCELADO: "CANCELADO",
+}
 
 export type AttendeeStatus = "REGISTRADO" | "CONFIRMADO" | "ASISTIO" | "AUSENTE" | "CANCELADO"
+
+export type MemberStatus = "VISITANTE" | "ASISTENTE" | "ACTIVO" | "INACTIVO"
+
+export const MEMBER_STATUS_LABELS: Record<MemberStatus, string> = {
+  VISITANTE: "Visitantes",
+  ASISTENTE: "Asistentes",
+  ACTIVO: "Miembros Activos",
+  INACTIVO: "Inactivos",
+}
 
 export type PaymentStatus = "PENDIENTE" | "PARCIAL" | "COMPLETO" | "EXONERADO"
 
 export type PaymentType = "COMPLETO" | "PARCIAL"
 
 /**
- * Reglas de transición de estado del backend
+ * Reglas de transición manual de estado permitidas en UI
+ * (EN_CURSO y FINALIZADO pasan automáticamente por fecha/hora de sesiones)
  */
 export const VALID_STATUS_TRANSITIONS: Record<EventStatus, EventStatus[]> = {
   PLANIFICADO: ["ACTIVO", "CANCELADO"],
-  ACTIVO: ["FINALIZADO", "CANCELADO"],
+  ACTIVO: ["CANCELADO"],
+  EN_CURSO: ["CANCELADO"],
   FINALIZADO: [],
   CANCELADO: [],
 }
@@ -47,6 +66,9 @@ export interface Event {
   imageUrl?: string | null // alias de image_url
   has_price?: boolean
   hasPrice?: boolean // alias de has_price
+  has_multiple_sessions?: boolean
+  is_public?: boolean
+  allowed_member_statuses?: MemberStatus[] | null
   price?: number | null
   ministry_id?: string | number | null
   ministry_name?: string | null
@@ -74,6 +96,7 @@ export interface EventStats {
   total_events: number
   planned_events: number
   active_events: number
+  in_progress_events?: number
   finished_events: number
   cancelled_events: number
   paid_events: number
@@ -86,9 +109,20 @@ export interface CreateEventRequest {
   location: string
   max_capacity?: number
   image_url?: string
+  imageFile?: File | null
   has_price?: boolean
+  has_multiple_sessions?: boolean
+  is_public?: boolean
+  allowed_member_statuses?: MemberStatus[] | null
   price?: number
   ministry_id?: string | number
+  initial_session?: {
+    startDate: string
+    endDate: string
+    observations?: string
+    is_public?: boolean
+    allowed_member_statuses?: MemberStatus[] | null
+  }
 }
 
 export type CreateEventData = CreateEventRequest & {
@@ -107,7 +141,12 @@ export interface UpdateEventRequest {
   max_capacity?: number
   status?: EventStatus
   image_url?: string
+  imageFile?: File | null
+  remove_image?: boolean
   has_price?: boolean
+  has_multiple_sessions?: boolean
+  is_public?: boolean
+  allowed_member_statuses?: MemberStatus[] | null
   price?: number
   ministry_id?: string | number
 }
@@ -138,6 +177,10 @@ export interface EventSession {
   end_date?: string
   location: string
   capacity: number
+  status?: EventStatus
+  is_public?: boolean
+  allowed_member_statuses?: MemberStatus[] | null
+  observations?: string | null
   registered: number
   attendance_count?: number
   created_at?: string
@@ -205,9 +248,15 @@ export interface CreateSessionData {
   endDate: string
   location: string
   capacity: number
+  status?: EventStatus
+  is_public?: boolean
+  allowed_member_statuses?: MemberStatus[] | null
+  observations?: string | null
 }
 
-export interface UpdateSessionData extends Partial<CreateSessionData> {}
+export interface UpdateSessionData extends Partial<CreateSessionData> {
+  status?: EventStatus
+}
 
 export interface RegisterAttendeeData {
   memberId: number | string

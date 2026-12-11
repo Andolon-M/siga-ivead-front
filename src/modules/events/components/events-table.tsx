@@ -14,9 +14,27 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/shared/components/ui/alert-dialog"
-import { Search, Calendar, MapPin, Edit, Trash2, DollarSign } from "lucide-react"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/shared/components/ui/dropdown-menu"
+import {
+  Search,
+  Calendar,
+  MapPin,
+  Edit,
+  Trash2,
+  DollarSign,
+  ChevronDown,
+  PlayCircle,
+  XCircle,
+  Loader2,
+} from "lucide-react"
 import { formatDateShort } from "@/shared/lib/date-utils"
 import type { Event, EventStatus } from "../types"
+import { EVENT_STATUS_LABELS, getAvailableStatusTransitions } from "../types"
 
 interface EventsTableProps {
   events: Event[]
@@ -24,6 +42,7 @@ interface EventsTableProps {
   onSearchChange: (query: string) => void
   onEdit: (event: Event) => void
   onDelete: (eventId: string | number) => void
+  onStatusChange?: (eventId: string | number, status: EventStatus) => Promise<void> | void
   canEdit?: boolean
   canDelete?: boolean
 }
@@ -31,8 +50,13 @@ interface EventsTableProps {
 const statusColors: Record<EventStatus, "secondary" | "default" | "outline" | "destructive"> = {
   PLANIFICADO: "secondary",
   ACTIVO: "default",
+  EN_CURSO: "default",
   FINALIZADO: "outline",
   CANCELADO: "destructive",
+}
+
+const statusExtraClasses: Partial<Record<EventStatus, string>> = {
+  EN_CURSO: "bg-blue-600 text-white hover:bg-blue-600/90 border-transparent",
 }
 
 export function EventsTable({
@@ -41,12 +65,24 @@ export function EventsTable({
   onSearchChange,
   onEdit,
   onDelete,
+  onStatusChange,
   canEdit = true,
   canDelete = true,
 }: EventsTableProps) {
   const navigate = useNavigate()
   const [eventToDelete, setEventToDelete] = useState<Event | null>(null)
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null)
   const showActions = canEdit || canDelete
+
+  const handleStatusSelect = async (eventId: string | number, nextStatus: EventStatus) => {
+    if (!onStatusChange) return
+    try {
+      setUpdatingStatusId(String(eventId))
+      await onStatusChange(eventId, nextStatus)
+    } finally {
+      setUpdatingStatusId(null)
+    }
+  }
 
   const filteredEvents = events.filter((event) => {
     const query = searchQuery.toLowerCase()
@@ -178,10 +214,76 @@ export function EventsTable({
                         </Badge>
                       )}
                     </TableCell>
-                    <TableCell>
-                      <Badge variant={statusColors[event.status] || "default"}>
-                        {event.status}
-                      </Badge>
+                    <TableCell onClick={(e) => e.stopPropagation()}>
+                      {(() => {
+                        const availableTransitions = getAvailableStatusTransitions(event.status)
+                        const canChangeStatus =
+                          canEdit && Boolean(onStatusChange) && availableTransitions.length > 0
+                        const isUpdating = updatingStatusId === String(event.id)
+
+                        if (!canChangeStatus) {
+                          return (
+                            <Badge
+                              variant={statusColors[event.status] || "default"}
+                              className={statusExtraClasses[event.status]}
+                            >
+                              {EVENT_STATUS_LABELS[event.status] || event.status}
+                            </Badge>
+                          )
+                        }
+
+                        return (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild disabled={isUpdating}>
+                              <button
+                                type="button"
+                                className="inline-flex items-center focus:outline-none"
+                                title="Cambiar estado del evento"
+                              >
+                                <Badge
+                                  variant={statusColors[event.status] || "default"}
+                                  className={`cursor-pointer hover:opacity-85 transition-opacity inline-flex items-center gap-1 pr-1.5 ${statusExtraClasses[event.status] || ""}`}
+                                >
+                                  {isUpdating ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : null}
+                                  <span>{EVENT_STATUS_LABELS[event.status] || event.status}</span>
+                                  <ChevronDown className="h-3 w-3 opacity-70" />
+                                </Badge>
+                              </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="start" className="w-48">
+                              {availableTransitions.map((nextStatus) => {
+                                const config =
+                                  nextStatus === "ACTIVO"
+                                    ? {
+                                        label: "Publicar Evento",
+                                        icon: PlayCircle,
+                                        className:
+                                          "text-emerald-600 focus:text-emerald-600 dark:text-emerald-400",
+                                      }
+                                    : {
+                                        label: "Cancelar Evento",
+                                        icon: XCircle,
+                                        className:
+                                          "text-amber-600 focus:text-amber-600 dark:text-amber-500",
+                                      }
+                                const Icon = config.icon
+                                return (
+                                  <DropdownMenuItem
+                                    key={nextStatus}
+                                    onClick={() => handleStatusSelect(event.id, nextStatus)}
+                                    className={config.className}
+                                  >
+                                    <Icon className="h-4 w-4 mr-2" />
+                                    {config.label}
+                                  </DropdownMenuItem>
+                                )
+                              })}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )
+                      })()}
                     </TableCell>
                     {showActions && (
                       <TableCell className="text-right">

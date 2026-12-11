@@ -146,10 +146,11 @@ export function EventsPage() {
               onValueChange={setSelectedStatus}
               className="w-full md:w-auto"
             >
-              <TabsList className="grid grid-cols-5 w-full md:w-auto">
+              <TabsList className="grid grid-cols-6 w-full md:w-auto">
                 <TabsTrigger value="ALL">Todos</TabsTrigger>
                 <TabsTrigger value="PLANIFICADO">Planificados</TabsTrigger>
                 <TabsTrigger value="ACTIVO">Activos</TabsTrigger>
+                <TabsTrigger value="EN_CURSO">En curso</TabsTrigger>
                 <TabsTrigger value="FINALIZADO">Finalizados</TabsTrigger>
                 <TabsTrigger value="CANCELADO">Cancelados</TabsTrigger>
               </TabsList>
@@ -207,6 +208,9 @@ export function EventsPage() {
               onSearchChange={setSearchQuery}
               onEdit={handleEditEvent}
               onDelete={handleDeleteEvent}
+              onStatusChange={async (eventId, status) => {
+                await updateEvent(eventId, { status })
+              }}
               canEdit={canEdit}
               canDelete={canDelete}
             />

@@ -44,6 +44,12 @@ function normalizeSession(session: any): EventSession {
     end_date: endDate,
     location: session.location || "",
     capacity: Number.isNaN(capacity) ? 0 : capacity,
+    status: session.status || "PLANIFICADO",
+    is_public: session.is_public ?? true,
+    allowed_member_statuses: Array.isArray(session.allowed_member_statuses)
+      ? session.allowed_member_statuses
+      : null,
+    observations: session.observations ?? null,
     registered: Number.isNaN(registered) ? 0 : registered,
   }
 }
@@ -72,6 +78,7 @@ export const eventSessionsService = {
       start_date: toIsoDate(data.startDate),
       end_date: toIsoDate(data.endDate),
       location: data.location ? data.location.trim() : "",
+      observations: data.observations ? data.observations.trim() : null,
     }
 
     if (
@@ -82,6 +89,15 @@ export const eventSessionsService = {
       payload.capacity = Number(data.capacity)
     } else {
       payload.capacity = null
+    }
+
+    if (data.is_public !== undefined) {
+      payload.is_public = Boolean(data.is_public)
+      payload.allowed_member_statuses = data.is_public
+        ? null
+        : (Array.isArray(data.allowed_member_statuses) ? data.allowed_member_statuses : null)
+    } else if (data.allowed_member_statuses !== undefined) {
+      payload.allowed_member_statuses = data.allowed_member_statuses
     }
 
     const response = await axiosInstance.post<ApiResponse<any>>(
@@ -114,11 +130,25 @@ export const eventSessionsService = {
     if (data.location !== undefined) {
       payload.location = data.location.trim()
     }
+    if (data.observations !== undefined) {
+      payload.observations = data.observations ? data.observations.trim() : null
+    }
     if (data.capacity !== undefined) {
       payload.capacity =
         data.capacity !== null && Number(data.capacity) > 0
           ? Number(data.capacity)
           : null
+    }
+    if (data.status !== undefined) {
+      payload.status = data.status
+    }
+    if (data.is_public !== undefined) {
+      payload.is_public = Boolean(data.is_public)
+      payload.allowed_member_statuses = data.is_public
+        ? null
+        : (Array.isArray(data.allowed_member_statuses) ? data.allowed_member_statuses : null)
+    } else if (data.allowed_member_statuses !== undefined) {
+      payload.allowed_member_statuses = data.allowed_member_statuses
     }
 
     const response = await axiosInstance.put<ApiResponse<any>>(

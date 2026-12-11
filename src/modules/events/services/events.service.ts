@@ -70,6 +70,11 @@ function normalizeEvent(event: any): Event {
     registered: currentAttendees,
     has_price: hasPrice,
     hasPrice: hasPrice,
+    has_multiple_sessions: Boolean(event.has_multiple_sessions),
+    is_public: event.is_public ?? true,
+    allowed_member_statuses: Array.isArray(event.allowed_member_statuses)
+      ? event.allowed_member_statuses
+      : null,
     price: price,
     image_url: event.image_url || event.imageUrl || null,
     imageUrl: event.image_url || event.imageUrl || null,
@@ -131,6 +136,7 @@ export const eventsService = {
       total_events: Number(data.total_events || 0),
       planned_events: Number(data.planned_events || 0),
       active_events: Number(data.active_events || 0),
+      in_progress_events: Number(data.in_progress_events || 0),
       finished_events: Number(data.finished_events || 0),
       cancelled_events: Number(data.cancelled_events || 0),
       paid_events: Number(data.paid_events || 0),
@@ -164,52 +170,165 @@ export const eventsService = {
    * Crea un nuevo evento en el backend
    */
   async createEvent(data: CreateEventRequest): Promise<Event> {
-    // Validar y construir payload según las reglas de EventsValidator del backend
-    const payload: Record<string, any> = {
-      title: data.title.trim(),
-      description: data.description.trim(),
-      location: data.location.trim(),
-      has_price: Boolean(data.has_price),
-    }
+    let createdEvent: Event
+    const isPublic = data.is_public ?? true
+    const allowedMemberStatuses = isPublic
+      ? null
+      : (Array.isArray(data.allowed_member_statuses) ? data.allowed_member_statuses : null)
 
-    if (data.max_capacity !== undefined && data.max_capacity !== null && data.max_capacity > 0) {
-      payload.max_capacity = Number(data.max_capacity)
-    }
-
-    if (data.image_url && data.image_url.trim()) {
-      payload.image_url = data.image_url.trim()
-    }
-
-    if (payload.has_price) {
-      if (data.price === undefined || data.price === null || Number(data.price) <= 0) {
-        throw new Error("El precio es requerido cuando el evento tiene costo")
+    if (data.imageFile) {
+      const formData = new FormData()
+      formData.append("title", data.title.trim())
+      formData.append("description", data.description.trim())
+      formData.append("location", data.location.trim())
+      formData.append("has_price", String(Boolean(data.has_price)))
+      formData.append("has_multiple_sessions", String(Boolean(data.has_multiple_sessions)))
+      formData.append("is_public", String(Boolean(isPublic)))
+      if (!isPublic && allowedMemberStatuses) {
+        formData.append("allowed_member_statuses", JSON.stringify(allowedMemberStatuses))
       }
-      payload.price = Number(data.price)
+      if (data.max_capacity !== undefined && data.max_capacity !== null && data.max_capacity > 0) {
+        formData.append("max_capacity", String(Number(data.max_capacity)))
+      }
+      if (data.has_price) {
+        if (data.price === undefined || data.price === null || Number(data.price) <= 0) {
+          throw new Error("El precio es requerido cuando el evento tiene costo")
+        }
+        formData.append("price", String(Number(data.price)))
+      }
+      if (data.ministry_id) {
+        formData.append("ministry_id", String(data.ministry_id))
+      }
+      formData.append("image", data.imageFile)
+
+      const response = await axiosInstance.post<ApiResponse<any>>(
+        API_ENDPOINTS.EVENTS.CREATE,
+        formData,
+        { headers: { "Content-Type": "multipart/form-data" } }
+      )
+      createdEvent = normalizeEvent(response.data?.data)
+    } else {
+      // Validar y construir payload según las reglas de EventsValidator del backend
+      const payload: Record<string, any> = {
+        title: data.title.trim(),
+        description: data.description.trim(),
+        location: data.location.trim(),
+        has_price: Boolean(data.has_price),
+        has_multiple_sessions: Boolean(data.has_multiple_sessions),
+        is_public: Boolean(isPublic),
+        allowed_member_statuses: allowedMemberStatuses,
+      }
+
+      if (data.max_capacity !== undefined && data.max_capacity !== null && data.max_capacity > 0) {
+        payload.max_capacity = Number(data.max_capacity)
+      }
+
+      if (data.image_url && data.image_url.trim()) {
+        payload.image_url = data.image_url.trim()
+      }
+
+      if (payload.has_price) {
+        if (data.price === undefined || data.price === null || Number(data.price) <= 0) {
+          throw new Error("El precio es requerido cuando el evento tiene costo")
+        }
+        payload.price = Number(data.price)
+      }
+
+      if (data.ministry_id) {
+        payload.ministry_id = String(data.ministry_id)
+      }
+
+      const response = await axiosInstance.post<ApiResponse<any>>(
+        API_ENDPOINTS.EVENTS.CREATE,
+        payload
+      )
+      createdEvent = normalizeEvent(response.data?.data)
     }
 
-    if (data.ministry_id) {
-      payload.ministry_id = String(data.ministry_id)
+    if (data.initial_session && createdEvent?.id) {
+      const startIso = new Date(data.initial_session.startDate).toISOString()
+      const endIso = new Date(data.initial_session.endDate).toISOString()
+      const sessionIsPublic = data.initial_session.is_public ?? isPublic
+      const sessionAllowedStatuses = sessionIsPublic
+        ? null
+        : (data.initial_session.allowed_member_statuses ?? allowedMemberStatuses)
+      await eventSessionsService.createSession(createdEvent.id, {
+        title: createdEvent.title,
+        startDate: startIso,
+        endDate: endIso,
+        location: createdEvent.location,
+        capacity: createdEvent.max_capacity || 100,
+        observations: data.initial_session.observations || null,
+        is_public: sessionIsPublic,
+        allowed_member_statuses: sessionAllowedStatuses,
+      })
+      return normalizeEvent({
+        ...createdEvent,
+        sessions_count: 1,
+        next_session_date: startIso,
+      })
     }
 
-    const response = await axiosInstance.post<ApiResponse<any>>(
-      API_ENDPOINTS.EVENTS.CREATE,
-      payload
-    )
-
-    return normalizeEvent(response.data?.data)
+    return createdEvent
   },
 
   /**
    * Actualiza un evento existente en el backend
    */
   async updateEvent(id: string | number, data: UpdateEventRequest): Promise<Event> {
+    if (data.imageFile) {
+      const formData = new FormData()
+      if (data.title !== undefined) formData.append("title", data.title.trim())
+      if (data.description !== undefined) formData.append("description", data.description.trim())
+      if (data.location !== undefined) formData.append("location", data.location.trim())
+      if (data.status !== undefined) formData.append("status", data.status)
+      if (data.max_capacity !== undefined && data.max_capacity !== null) {
+        formData.append("max_capacity", String(Number(data.max_capacity)))
+      }
+      if (data.has_price !== undefined) {
+        formData.append("has_price", String(Boolean(data.has_price)))
+        if (data.has_price && data.price !== undefined && data.price !== null) {
+          formData.append("price", String(Number(data.price)))
+        }
+      } else if (data.price !== undefined && data.price !== null) {
+        formData.append("price", String(Number(data.price)))
+      }
+      if (data.has_multiple_sessions !== undefined) {
+        formData.append("has_multiple_sessions", String(Boolean(data.has_multiple_sessions)))
+      }
+      if (data.is_public !== undefined) {
+        formData.append("is_public", String(Boolean(data.is_public)))
+        if (!data.is_public && Array.isArray(data.allowed_member_statuses)) {
+          formData.append("allowed_member_statuses", JSON.stringify(data.allowed_member_statuses))
+        }
+      } else if (Array.isArray(data.allowed_member_statuses)) {
+        formData.append("allowed_member_statuses", JSON.stringify(data.allowed_member_statuses))
+      }
+      if (data.ministry_id !== undefined && data.ministry_id !== null) {
+        formData.append("ministry_id", String(data.ministry_id))
+      }
+      formData.append("image", data.imageFile)
+
+      const response = await axiosInstance.put<ApiResponse<any>>(
+        API_ENDPOINTS.EVENTS.UPDATE(id),
+        formData,
+        { headers: { "Content-Type": "multipart/form-data" } }
+      )
+      return normalizeEvent(response.data?.data)
+    }
+
     const payload: Record<string, any> = {}
 
     if (data.title !== undefined) payload.title = data.title.trim()
     if (data.description !== undefined) payload.description = data.description.trim()
     if (data.location !== undefined) payload.location = data.location.trim()
     if (data.status !== undefined) payload.status = data.status
-    if (data.image_url !== undefined) payload.image_url = data.image_url ? data.image_url.trim() : null
+    if (data.remove_image) {
+      payload.remove_image = true
+      payload.image_url = null
+    } else if (data.image_url !== undefined) {
+      payload.image_url = data.image_url ? data.image_url.trim() : null
+    }
     if (data.max_capacity !== undefined) {
       payload.max_capacity = data.max_capacity ? Number(data.max_capacity) : null
     }
@@ -225,6 +344,19 @@ export const eventsService = {
       }
     } else if (data.price !== undefined) {
       payload.price = Number(data.price)
+    }
+
+    if (data.has_multiple_sessions !== undefined) {
+      payload.has_multiple_sessions = Boolean(data.has_multiple_sessions)
+    }
+
+    if (data.is_public !== undefined) {
+      payload.is_public = Boolean(data.is_public)
+      payload.allowed_member_statuses = data.is_public
+        ? null
+        : (Array.isArray(data.allowed_member_statuses) ? data.allowed_member_statuses : null)
+    } else if (data.allowed_member_statuses !== undefined) {
+      payload.allowed_member_statuses = data.allowed_member_statuses
     }
 
     if (data.ministry_id !== undefined) {

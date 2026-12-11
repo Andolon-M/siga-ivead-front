@@ -17,24 +17,58 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/shared/components/ui/alert-dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/shared/components/ui/dropdown-menu"
 import { Badge } from "@/shared/components/ui/badge"
 import { Skeleton } from "@/shared/components/ui/skeleton"
 import {
   CalendarDays,
+  ChevronDown,
   Clock,
   Edit,
+  FileText,
+  Globe,
   Loader2,
+  Lock,
   MapPin,
+  PlayCircle,
   Plus,
   Trash2,
   Users,
+  XCircle,
 } from "lucide-react"
 import type {
   CreateSessionData,
   EventSession,
+  EventStatus,
+  MemberStatus,
   UpdateSessionData,
 } from "../types"
+import {
+  EVENT_STATUS_LABELS,
+  MEMBER_STATUS_LABELS,
+  getAvailableStatusTransitions,
+} from "../types"
 import { SessionFormDialog } from "./session-form-dialog"
+
+const sessionStatusColors: Record<
+  EventStatus,
+  "secondary" | "default" | "outline" | "destructive"
+> = {
+  PLANIFICADO: "secondary",
+  ACTIVO: "default",
+  EN_CURSO: "default",
+  FINALIZADO: "outline",
+  CANCELADO: "destructive",
+}
+
+const sessionStatusExtraClasses: Partial<Record<EventStatus, string>> = {
+  EN_CURSO: "bg-blue-600 text-white hover:bg-blue-600/90 border-transparent",
+}
 
 export interface EventSessionsTabProps {
   eventId: string | number
@@ -42,6 +76,8 @@ export interface EventSessionsTabProps {
   loading: boolean
   defaultLocation?: string
   defaultCapacity?: number | null
+  defaultIsPublic?: boolean
+  defaultAllowedStatuses?: MemberStatus[] | null
   canManage?: boolean
   onCreate: (data: CreateSessionData) => Promise<void>
   onUpdate: (
@@ -111,6 +147,8 @@ export function EventSessionsTab({
   loading,
   defaultLocation = "",
   defaultCapacity = null,
+  defaultIsPublic = true,
+  defaultAllowedStatuses = null,
   canManage = true,
   onCreate,
   onUpdate,
@@ -122,6 +160,19 @@ export function EventSessionsTab({
     null
   )
   const [deleting, setDeleting] = useState(false)
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null)
+
+  const handleStatusSelect = async (
+    sessionId: string | number,
+    nextStatus: EventStatus
+  ) => {
+    try {
+      setUpdatingStatusId(String(sessionId))
+      await onUpdate(sessionId, { status: nextStatus })
+    } finally {
+      setUpdatingStatusId(null)
+    }
+  }
 
   const handleOpenCreate = () => {
     setEditingSession(null)
@@ -228,6 +279,11 @@ export function EventSessionsTab({
                     )
                   : 0
 
+                const sessionStatus: EventStatus = session.status || "PLANIFICADO"
+                const availableTransitions = getAvailableStatusTransitions(sessionStatus)
+                const canChangeStatus = canManage && availableTransitions.length > 0
+                const isUpdatingStatus = updatingStatusId === String(session.id)
+
                 return (
                   <Card key={session.id}>
                     <CardContent className="p-5">
@@ -237,6 +293,68 @@ export function EventSessionsTab({
                             <h4 className="text-base font-semibold">
                               {session.title || `Sesión #${index + 1}`}
                             </h4>
+                            {canChangeStatus ? (
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild disabled={isUpdatingStatus}>
+                                  <button
+                                    type="button"
+                                    className="inline-flex items-center focus:outline-none"
+                                    title="Cambiar estado de la sesión"
+                                  >
+                                    <Badge
+                                      variant={sessionStatusColors[sessionStatus] || "default"}
+                                      className={`cursor-pointer hover:opacity-85 transition-opacity inline-flex items-center gap-1 pr-1.5 ${sessionStatusExtraClasses[sessionStatus] || ""}`}
+                                    >
+                                      {isUpdatingStatus ? (
+                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                      ) : null}
+                                      <span>
+                                        {EVENT_STATUS_LABELS[sessionStatus] || sessionStatus}
+                                      </span>
+                                      <ChevronDown className="h-3 w-3 opacity-70" />
+                                    </Badge>
+                                  </button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="start" className="w-48">
+                                  {availableTransitions.map((nextStatus) => {
+                                    const config =
+                                      nextStatus === "ACTIVO"
+                                        ? {
+                                            label: "Publicar Sesión",
+                                            icon: PlayCircle,
+                                            className:
+                                              "text-emerald-600 focus:text-emerald-600 dark:text-emerald-400",
+                                          }
+                                        : {
+                                            label: "Cancelar Sesión",
+                                            icon: XCircle,
+                                            className:
+                                              "text-amber-600 focus:text-amber-600 dark:text-amber-500",
+                                          }
+                                    const Icon = config.icon
+                                    return (
+                                      <DropdownMenuItem
+                                        key={nextStatus}
+                                        onClick={() =>
+                                          handleStatusSelect(session.id, nextStatus)
+                                        }
+                                        className={config.className}
+                                      >
+                                        <Icon className="h-4 w-4 mr-2" />
+                                        {config.label}
+                                      </DropdownMenuItem>
+                                    )
+                                  })}
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            ) : (
+                              <Badge
+                                variant={sessionStatusColors[sessionStatus] || "default"}
+                                className={sessionStatusExtraClasses[sessionStatus]}
+                              >
+                                {EVENT_STATUS_LABELS[sessionStatus] || sessionStatus}
+                              </Badge>
+                            )}
                             {hasCapacity && (
                               <Badge
                                 variant={
@@ -246,6 +364,29 @@ export function EventSessionsTab({
                                 }
                               >
                                 {attendancePercentage}% ocupado
+                              </Badge>
+                            )}
+                            {session.is_public !== false ? (
+                              <Badge
+                                variant="outline"
+                                className="inline-flex items-center gap-1 text-xs font-normal"
+                              >
+                                <Globe className="h-3 w-3" />
+                                Público general
+                              </Badge>
+                            ) : (
+                              <Badge
+                                variant="outline"
+                                className="inline-flex items-center gap-1 text-xs font-normal border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                              >
+                                <Lock className="h-3 w-3" />
+                                Solo:{" "}
+                                {session.allowed_member_statuses &&
+                                session.allowed_member_statuses.length > 0
+                                  ? session.allowed_member_statuses
+                                      .map((st) => MEMBER_STATUS_LABELS[st] || st)
+                                      .join(", ")
+                                  : "Miembros seleccionados"}
                               </Badge>
                             )}
                           </div>
@@ -269,6 +410,13 @@ export function EventSessionsTab({
                               {session.location || "Ubicación por definir"}
                             </span>
                           </div>
+
+                          {session.observations && (
+                            <div className="flex items-start gap-1.5 rounded-md bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+                              <FileText className="h-4 w-4 shrink-0 mt-0.5" />
+                              <p className="whitespace-pre-line">{session.observations}</p>
+                            </div>
+                          )}
 
                           <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center sm:gap-4">
                             <div className="flex items-center gap-1.5 text-sm">
@@ -330,6 +478,8 @@ export function EventSessionsTab({
         session={editingSession}
         defaultLocation={defaultLocation}
         defaultCapacity={defaultCapacity}
+        defaultIsPublic={defaultIsPublic}
+        defaultAllowedStatuses={defaultAllowedStatuses}
         onSubmit={handleFormSubmit}
       />
 
