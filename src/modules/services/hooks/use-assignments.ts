@@ -43,24 +43,6 @@ export function useSessionAssignments(sessionId: string | null | undefined) {
     [sessionId, fetchAssignments]
   )
 
-  const confirmAssignment = useCallback(
-    async (id: string) => {
-      const result = await meetingsService.confirmAssignment(id)
-      await fetchAssignments()
-      return result
-    },
-    [fetchAssignments]
-  )
-
-  const cancelAssignment = useCallback(
-    async (id: string, notes?: string) => {
-      const result = await meetingsService.cancelAssignment(id, notes)
-      await fetchAssignments()
-      return result
-    },
-    [fetchAssignments]
-  )
-
   const deleteAssignment = useCallback(
     async (id: string) => {
       await meetingsService.deleteAssignment(id)
@@ -76,8 +58,6 @@ export function useSessionAssignments(sessionId: string | null | undefined) {
     error,
     refetch: fetchAssignments,
     createAssignment,
-    confirmAssignment,
-    cancelAssignment,
     deleteAssignment,
   }
 }

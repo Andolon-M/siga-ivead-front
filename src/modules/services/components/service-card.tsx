@@ -1,5 +1,6 @@
-import { Church, Calendar, Clock, MapPin, Wheat, SignpostBig, Badge } from "lucide-react"
+import { Church, Calendar, Clock, MapPin, Wheat, SignpostBig } from "lucide-react"
 import { Card, CardContent } from "@/shared/components/ui/card"
+import { Badge } from "@/shared/components/ui/badge"
 import { format } from "date-fns"
 import { es } from "date-fns/locale"
 import { formatTimeFromISO, extractDateOnly } from "@/shared/lib/date-utils"
@@ -23,7 +24,7 @@ interface ServiceCardProps {
 
 export function ServiceCard({ session, onClick, className }: ServiceCardProps) {
   const meeting = session.recurring_meetings
-  const location = session.actual_location || meeting?.location || "Sin ubicación"
+  const location = meeting?.location || "Sin ubicación"
   const dateStr = extractDateOnly(session.session_date)
   const timeStr = formatTimeFromISO(session.start_time)
 
@@ -51,9 +52,17 @@ export function ServiceCard({ session, onClick, className }: ServiceCardProps) {
           {/* Contenido */}
           <div className="flex-1 min-w-0 space-y-2">
             <div className="flex items-start justify-between gap-2 mb-2">
-              <h3 className="font-semibold text-foreground truncate">
-                {meeting?.name ?? "Sin nombre"} <span className="text-primary">{session.is_santa_cena ? "Santa Cena" : ""}</span>
-              </h3>
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 className="font-semibold text-foreground truncate">
+                  {meeting?.name ?? "Sin nombre"}{" "}
+                  <span className="text-primary">{session.is_santa_cena ? "Santa Cena" : ""}</span>
+                </h3>
+                {meeting?.recurrence_type === "CUSTOM" && (
+                  <Badge variant="outline" className="text-[10px] shrink-0">
+                    Individual
+                  </Badge>
+                )}
+              </div>
               {session.is_santa_cena && (
                 <span className="flex items-center gap-1.5 text-primary" title="Santa Cena">
                   <SignpostBig className="h-4 w-4" />

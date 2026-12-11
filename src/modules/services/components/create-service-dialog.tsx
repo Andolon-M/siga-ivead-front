@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { toast } from "sonner"
 import { Button } from "@/shared/components/ui/button"
 import { Input } from "@/shared/components/ui/input"
 import { Label } from "@/shared/components/ui/label"
@@ -19,13 +20,16 @@ import {
   SelectValue,
 } from "@/shared/components/ui/select"
 import { Switch } from "@/shared/components/ui/switch"
+import { CalendarDays } from "lucide-react"
+import { format } from "date-fns"
+import { getApiErrorMessage } from "../lib/session-time.utils"
 import type { CreateRecurringMeetingRequest, RecurrenceType, DayOfWeek } from "../types"
 
-const RECURRENCE_TYPES: { value: RecurrenceType; label: string }[] = [
-  { value: "WEEKLY", label: "Semanal" },
-  { value: "BIWEEKLY", label: "Quincenal" },
-  { value: "MONTHLY", label: "Mensual" },
-  { value: "CUSTOM", label: "Personalizado" },
+const RECURRENCE_TYPES: { value: RecurrenceType; label: string; hint: string }[] = [
+  { value: "WEEKLY", label: "Semanal", hint: "Se repite cada semana en el día elegido" },
+  { value: "BIWEEKLY", label: "Quincenal", hint: "Se repite cada 15 días en el día elegido" },
+  { value: "MONTHLY", label: "Mensual", hint: "Una vez al mes" },
+  { value: "CUSTOM", label: "Único / Individual", hint: "Reunión puntual en una fecha específica (no recurrente)" },
 ]
 
 const DAYS_OF_WEEK: { value: DayOfWeek; label: string }[] = [
@@ -38,67 +42,116 @@ const DAYS_OF_WEEK: { value: DayOfWeek; label: string }[] = [
   { value: "SABADO", label: "Sábado" },
 ]
 
+export interface CreateServiceInitialSession {
+  session_date: string // YYYY-MM-DD
+  is_santa_cena?: boolean
+  notes?: string
+}
+
+export interface CreateServiceSubmitPayload {
+  meeting: CreateRecurringMeetingRequest
+  initialSession?: CreateServiceInitialSession
+}
+
 interface CreateServiceDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onSubmit: (data: CreateRecurringMeetingRequest) => Promise<void>
+  onSubmit: (data: CreateServiceSubmitPayload) => Promise<void>
+  defaultDate?: Date | null
 }
+
+const getInitialFormState = (): CreateRecurringMeetingRequest => ({
+  name: "",
+  description: "",
+  recurrence_type: "WEEKLY",
+  day_of_week: "DOMINGO",
+  start_time: "10:00",
+  duration_minutes: 120,
+  location: "",
+  is_active: true,
+})
 
 export function CreateServiceDialog({
   open,
   onOpenChange,
   onSubmit,
+  defaultDate,
 }: CreateServiceDialogProps) {
-  const [formData, setFormData] = useState<CreateRecurringMeetingRequest>({
-    name: "",
-    description: "",
-    recurrence_type: "WEEKLY",
-    day_of_week: "DOMINGO",
-    start_time: "10:00",
-    duration_minutes: 120,
-    location: "",
-    is_active: true,
-  })
+  const [formData, setFormData] = useState<CreateRecurringMeetingRequest>(getInitialFormState)
+  const [sessionDate, setSessionDate] = useState<string>(
+    defaultDate ? format(defaultDate, "yyyy-MM-dd") : format(new Date(), "yyyy-MM-dd")
+  )
+  const [isSantaCena, setIsSantaCena] = useState(false)
+  const [sessionNotes, setSessionNotes] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   const needsDayOfWeek = formData.recurrence_type === "WEEKLY" || formData.recurrence_type === "BIWEEKLY"
+  const isCustom = formData.recurrence_type === "CUSTOM"
+
+  const resetForm = () => {
+    setFormData(getInitialFormState())
+    setSessionDate(defaultDate ? format(defaultDate, "yyyy-MM-dd") : format(new Date(), "yyyy-MM-dd"))
+    setIsSantaCena(false)
+    setSessionNotes("")
+  }
 
   const handleSubmit = async () => {
-    if (!formData.name.trim() || !formData.location.trim()) return
-    if (needsDayOfWeek && !formData.day_of_week) return
+    if (!formData.name.trim() || formData.name.trim().length < 3) {
+      toast.error("El nombre debe tener al menos 3 caracteres")
+      return
+    }
+    if (!formData.location.trim() || formData.location.trim().length < 3) {
+      toast.error("La ubicación debe tener al menos 3 caracteres")
+      return
+    }
+    if (needsDayOfWeek && !formData.day_of_week) {
+      toast.error("Selecciona el día de la semana")
+      return
+    }
+    if (isCustom && !sessionDate) {
+      toast.error("Selecciona la fecha de la reunión individual")
+      return
+    }
 
     try {
       setIsSubmitting(true)
-      const payload: CreateRecurringMeetingRequest = {
+      const meetingPayload: CreateRecurringMeetingRequest = {
         ...formData,
+        name: formData.name.trim(),
+        location: formData.location.trim(),
+        description: formData.description?.trim() || undefined,
         day_of_week: needsDayOfWeek ? formData.day_of_week : undefined,
       }
-      await onSubmit(payload)
-      setFormData({
-        name: "",
-        description: "",
-        recurrence_type: "WEEKLY",
-        day_of_week: "DOMINGO",
-        start_time: "10:00",
-        duration_minutes: 120,
-        location: "",
-        is_active: true,
+
+      await onSubmit({
+        meeting: meetingPayload,
+        initialSession: isCustom
+          ? {
+              session_date: sessionDate,
+              is_santa_cena: isSantaCena,
+              notes: sessionNotes.trim() || undefined,
+            }
+          : undefined,
       })
+
+      resetForm()
       onOpenChange(false)
     } catch (error) {
-      console.error("Error al crear servicio:", error)
+      toast.error(getApiErrorMessage(error, "Error al crear el servicio"))
     } finally {
       setIsSubmitting(false)
     }
   }
 
+  const selectedRecurrenceInfo = RECURRENCE_TYPES.find((t) => t.value === formData.recurrence_type)
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Nuevo Servicio</DialogTitle>
+          <DialogTitle>Nuevo Servicio / Culto</DialogTitle>
           <DialogDescription>
-            Crea un nuevo servicio recurrente (culto, reunión, etc.)
+            Crea un culto recurrente o una reunión individual con fecha específica.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 py-4">
@@ -106,7 +159,7 @@ export function CreateServiceDialog({
             <Label htmlFor="name">Nombre *</Label>
             <Input
               id="name"
-              placeholder="Ej: Culto Dominical"
+              placeholder={isCustom ? "Ej: Vigilia de Oración" : "Ej: Culto Dominical"}
               value={formData.name}
               onChange={(e) => setFormData({ ...formData, name: e.target.value })}
               disabled={isSubmitting}
@@ -116,21 +169,29 @@ export function CreateServiceDialog({
             <Label htmlFor="description">Descripción</Label>
             <Textarea
               id="description"
-              placeholder="Describe el servicio..."
+              placeholder="Describe el servicio o reunión..."
               rows={2}
               value={formData.description ?? ""}
               onChange={(e) => setFormData({ ...formData, description: e.target.value })}
               disabled={isSubmitting}
             />
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="grid gap-2">
               <Label>Tipo de recurrencia</Label>
               <Select
                 value={formData.recurrence_type}
                 onValueChange={(value: RecurrenceType) =>
-                  setFormData({ ...formData, recurrence_type: value })
+                  setFormData({
+                    ...formData,
+                    recurrence_type: value,
+                    day_of_week:
+                      value === "WEEKLY" || value === "BIWEEKLY"
+                        ? formData.day_of_week ?? "DOMINGO"
+                        : undefined,
+                  })
                 }
+                disabled={isSubmitting}
               >
                 <SelectTrigger>
                   <SelectValue />
@@ -143,15 +204,20 @@ export function CreateServiceDialog({
                   ))}
                 </SelectContent>
               </Select>
+              {selectedRecurrenceInfo && (
+                <p className="text-xs text-muted-foreground">{selectedRecurrenceInfo.hint}</p>
+              )}
             </div>
+
             {needsDayOfWeek && (
               <div className="grid gap-2">
-                <Label>Día de la semana</Label>
+                <Label>Día de la semana *</Label>
                 <Select
                   value={formData.day_of_week ?? "DOMINGO"}
                   onValueChange={(value: DayOfWeek) =>
                     setFormData({ ...formData, day_of_week: value })
                   }
+                  disabled={isSubmitting}
                 >
                   <SelectTrigger>
                     <SelectValue />
@@ -166,7 +232,21 @@ export function CreateServiceDialog({
                 </Select>
               </div>
             )}
+
+            {isCustom && (
+              <div className="grid gap-2">
+                <Label htmlFor="session_date">Fecha de la reunión *</Label>
+                <Input
+                  id="session_date"
+                  type="date"
+                  value={sessionDate}
+                  onChange={(e) => setSessionDate(e.target.value)}
+                  disabled={isSubmitting}
+                />
+              </div>
+            )}
           </div>
+
           <div className="grid grid-cols-2 gap-4">
             <div className="grid gap-2">
               <Label htmlFor="start_time">Hora de inicio *</Label>
@@ -183,19 +263,20 @@ export function CreateServiceDialog({
               <Input
                 id="duration_minutes"
                 type="number"
-                min={15}
-                max={480}
+                min={1}
+                max={1440}
                 value={formData.duration_minutes}
                 onChange={(e) =>
                   setFormData({
                     ...formData,
-                    duration_minutes: parseInt(e.target.value) || 120,
+                    duration_minutes: Math.max(1, Math.min(1440, parseInt(e.target.value) || 120)),
                   })
                 }
                 disabled={isSubmitting}
               />
             </div>
           </div>
+
           <div className="grid gap-2">
             <Label htmlFor="location">Ubicación *</Label>
             <Input
@@ -206,6 +287,38 @@ export function CreateServiceDialog({
               disabled={isSubmitting}
             />
           </div>
+
+          {isCustom && (
+            <div className="rounded-lg border bg-muted/40 p-4 space-y-3">
+              <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                <CalendarDays className="h-4 w-4 text-primary" />
+                <span>Sesión inicial automática</span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Se creará la reunión y se agendará automáticamente en la fecha seleccionada. Si luego necesitas agregar más fechas, podrás hacerlo desde &ldquo;Apartar fechas&rdquo;.
+              </p>
+              <div className="flex items-center space-x-2">
+                <Switch
+                  id="create_is_santa_cena"
+                  checked={isSantaCena}
+                  onCheckedChange={setIsSantaCena}
+                  disabled={isSubmitting}
+                />
+                <Label htmlFor="create_is_santa_cena">Es culto de Santa Cena</Label>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="session_notes">Notas de la sesión (opcional)</Label>
+                <Input
+                  id="session_notes"
+                  placeholder="Ej: Traer invitados especiales..."
+                  value={sessionNotes}
+                  onChange={(e) => setSessionNotes(e.target.value)}
+                  disabled={isSubmitting}
+                />
+              </div>
+            </div>
+          )}
+
           <div className="flex items-center space-x-2">
             <Switch
               id="is_active"
@@ -213,6 +326,7 @@ export function CreateServiceDialog({
               onCheckedChange={(checked) =>
                 setFormData({ ...formData, is_active: checked })
               }
+              disabled={isSubmitting}
             />
             <Label htmlFor="is_active">Servicio activo</Label>
           </div>
@@ -231,10 +345,15 @@ export function CreateServiceDialog({
               isSubmitting ||
               !formData.name.trim() ||
               !formData.location.trim() ||
-              (needsDayOfWeek && !formData.day_of_week)
+              (needsDayOfWeek && !formData.day_of_week) ||
+              (isCustom && !sessionDate)
             }
           >
-            {isSubmitting ? "Creando..." : "Crear Servicio"}
+            {isSubmitting
+              ? "Creando..."
+              : isCustom
+                ? "Crear y Agendar Reunión"
+                : "Crear Servicio"}
           </Button>
         </DialogFooter>
       </DialogContent>

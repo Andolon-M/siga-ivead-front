@@ -10,6 +10,7 @@ import type {
   MeetingSession,
   GenerateSessionsRequest,
   CreateSessionRequest,
+  UpdateSessionRequest,
   ServiceAssignment,
   CreateAssignmentRequest,
   RecurringMeetingFilters,
@@ -170,6 +171,18 @@ export const meetingsService = {
     return response.data.data
   },
 
+  async updateSession(id: string, data: UpdateSessionRequest): Promise<MeetingSession> {
+    const response = await axiosInstance.put<ApiResponse<MeetingSession>>(
+      API_ENDPOINTS.MEETINGS.SESSIONS.UPDATE(id),
+      data
+    )
+    return response.data.data
+  },
+
+  async deleteSession(id: string): Promise<void> {
+    await axiosInstance.delete(API_ENDPOINTS.MEETINGS.SESSIONS.DELETE(id))
+  },
+
   async checkSessionRolesComplete(sessionId: string): Promise<{ is_complete: boolean }> {
     const response = await axiosInstance.get<ApiResponse<{ is_complete: boolean }>>(
       API_ENDPOINTS.MEETINGS.SESSIONS.ROLES_CHECK(sessionId)
@@ -193,21 +206,6 @@ export const meetingsService = {
     const response = await axiosInstance.post<ApiResponse<ServiceAssignment>>(
       API_ENDPOINTS.MEETINGS.SESSIONS.ASSIGNMENTS(sessionId),
       data
-    )
-    return response.data.data
-  },
-
-  async confirmAssignment(id: string): Promise<ServiceAssignment> {
-    const response = await axiosInstance.post<ApiResponse<ServiceAssignment>>(
-      API_ENDPOINTS.MEETINGS.ASSIGNMENTS.CONFIRM(id)
-    )
-    return response.data.data
-  },
-
-  async cancelAssignment(id: string, notes?: string): Promise<ServiceAssignment> {
-    const response = await axiosInstance.post<ApiResponse<ServiceAssignment>>(
-      API_ENDPOINTS.MEETINGS.ASSIGNMENTS.CANCEL(id),
-      notes ? { notes } : {}
     )
     return response.data.data
   },

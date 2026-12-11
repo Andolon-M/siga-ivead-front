@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react"
+import { toast } from "sonner"
 import { Button } from "@/shared/components/ui/button"
 import { Input } from "@/shared/components/ui/input"
 import { Label } from "@/shared/components/ui/label"
@@ -19,6 +20,7 @@ import {
   SelectValue,
 } from "@/shared/components/ui/select"
 import { Switch } from "@/shared/components/ui/switch"
+import { getApiErrorMessage } from "../lib/session-time.utils"
 import type {
   RecurringMeeting,
   UpdateRecurringMeetingRequest,
@@ -30,7 +32,7 @@ const RECURRENCE_TYPES: { value: RecurrenceType; label: string }[] = [
   { value: "WEEKLY", label: "Semanal" },
   { value: "BIWEEKLY", label: "Quincenal" },
   { value: "MONTHLY", label: "Mensual" },
-  { value: "CUSTOM", label: "Personalizado" },
+  { value: "CUSTOM", label: "Único / Personalizado" },
 ]
 
 const DAYS_OF_WEEK: { value: DayOfWeek; label: string }[] = [
@@ -84,10 +86,16 @@ export function EditServiceDialog({
 
     try {
       setIsSubmitting(true)
-      await onSubmit(service.id, formData)
+      const payload: UpdateRecurringMeetingRequest = {
+        ...formData,
+        name: formData.name.trim(),
+        location: formData.location.trim(),
+        day_of_week: needsDayOfWeek ? (formData.day_of_week ?? "DOMINGO") : undefined,
+      }
+      await onSubmit(service.id, payload)
       onOpenChange(false)
     } catch (error) {
-      console.error("Error al actualizar servicio:", error)
+      toast.error(getApiErrorMessage(error, "Error al actualizar servicio"))
     } finally {
       setIsSubmitting(false)
     }
@@ -184,13 +192,13 @@ export function EditServiceDialog({
               <Input
                 id="duration_minutes"
                 type="number"
-                min={15}
-                max={480}
+                min={1}
+                max={1440}
                 value={formData.duration_minutes ?? service.duration_minutes}
                 onChange={(e) =>
                   setFormData({
                     ...formData,
-                    duration_minutes: parseInt(e.target.value) || 120,
+                    duration_minutes: Math.max(1, Math.min(1440, parseInt(e.target.value) || 120)),
                   })
                 }
                 disabled={isSubmitting}
