@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { toast } from "sonner"
 import { Button } from "@/shared/components/ui/button"
 import { Input } from "@/shared/components/ui/input"
@@ -20,9 +20,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select"
+import { axiosInstance } from "@/shared/api/axios.config"
+import { API_ENDPOINTS } from "@/shared/api/enpoints"
 import { extractDateOnly, formatTimeFromISO } from "@/shared/lib/date-utils"
 import { buildSessionIsoTimes, getApiErrorMessage } from "../lib/session-time.utils"
-import type { MeetingSession, SessionStatus, UpdateSessionRequest } from "../types"
+import type {
+  MeetingSession,
+  SessionStatus,
+  SpecialServiceTypeRef,
+  UpdateSessionRequest,
+  VenueRef,
+} from "../types"
+
+const NONE_VALUE = "none"
 
 const STATUS_OPTIONS: { value: SessionStatus; label: string }[] = [
   { value: "PLANIFICADO", label: "Planificado" },
@@ -49,12 +59,61 @@ export function EditSessionDialog({
   const [durationMinutes, setDurationMinutes] = useState(120)
   const [status, setStatus] = useState<SessionStatus>("PLANIFICADO")
   const [isSantaCena, setIsSantaCena] = useState(false)
+  const [specialTypeId, setSpecialTypeId] = useState<string>(NONE_VALUE)
+  const [venueId, setVenueId] = useState<string>(NONE_VALUE)
+  const [specialTypes, setSpecialTypes] = useState<SpecialServiceTypeRef[]>([])
+  const [loadingSpecialTypes, setLoadingSpecialTypes] = useState(false)
+  const [venues, setVenues] = useState<VenueRef[]>([])
+  const [loadingVenues, setLoadingVenues] = useState(false)
   const [actualAttendance, setActualAttendance] = useState<string>("")
   const [notes, setNotes] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const hasSyncedLegacySantaCenaRef = useRef(false)
+
+  useEffect(() => {
+    if (!open) return
+
+    let active = true
+
+    const loadCatalogs = async () => {
+      setLoadingSpecialTypes(true)
+      setLoadingVenues(true)
+
+      const [typesResult, venuesResult] = await Promise.allSettled([
+        axiosInstance.get(API_ENDPOINTS.SETTINGS.SPECIAL_SERVICE_TYPES + "?only_active=true"),
+        axiosInstance.get(API_ENDPOINTS.SETTINGS.VENUES + "?only_active=true"),
+      ])
+
+      if (!active) return
+
+      if (typesResult.status === "fulfilled") {
+        const raw = typesResult.value.data?.data ?? typesResult.value.data
+        const list = Array.isArray(raw) ? raw : []
+        setSpecialTypes(list)
+      } else {
+        console.error("Error al cargar tipos de cultos especiales:", typesResult.reason)
+      }
+      setLoadingSpecialTypes(false)
+
+      if (venuesResult.status === "fulfilled") {
+        const raw = venuesResult.value.data?.data ?? venuesResult.value.data
+        const list = Array.isArray(raw) ? raw : Array.isArray(raw?.venues) ? raw.venues : []
+        setVenues(list)
+      } else {
+        console.error("Error al cargar espacios:", venuesResult.reason)
+      }
+      setLoadingVenues(false)
+    }
+
+    loadCatalogs()
+    return () => {
+      active = false
+    }
+  }, [open])
 
   useEffect(() => {
     if (session && open) {
+      hasSyncedLegacySantaCenaRef.current = false
       setSessionDate(extractDateOnly(session.session_date))
       setStartTime(formatTimeFromISO(session.start_time) || "10:00")
 
@@ -66,7 +125,26 @@ export function EditSessionDialog({
       )
 
       setStatus(session.status)
-      setIsSantaCena(Boolean(session.is_santa_cena))
+
+      const existingSpecialTypeId =
+        session.special_type_id !== undefined &&
+        session.special_type_id !== null &&
+        String(session.special_type_id).trim() !== ""
+          ? String(session.special_type_id)
+          : NONE_VALUE
+      setSpecialTypeId(existingSpecialTypeId)
+      setIsSantaCena(
+        session.special_type?.slug === "santa-cena" || Boolean(session.is_santa_cena)
+      )
+
+      const existingVenueId =
+        session.venue_id !== undefined &&
+        session.venue_id !== null &&
+        String(session.venue_id).trim() !== ""
+          ? String(session.venue_id)
+          : NONE_VALUE
+      setVenueId(existingVenueId)
+
       setActualAttendance(
         session.actual_attendance !== null && session.actual_attendance !== undefined
           ? String(session.actual_attendance)
@@ -75,6 +153,62 @@ export function EditSessionDialog({
       setNotes(session.notes ?? "")
     }
   }, [session, open])
+
+  // Si la sesión heredada tiene is_santa_cena=true pero sin special_type_id,
+  // sincroniza el selector con el tipo configurado con slug === "santa-cena".
+  useEffect(() => {
+    if (!open || !session || hasSyncedLegacySantaCenaRef.current) return
+    if (specialTypes.length === 0) return
+
+    if (
+      session.is_santa_cena &&
+      (!session.special_type_id || String(session.special_type_id).trim() === "") &&
+      specialTypeId === NONE_VALUE
+    ) {
+      const santaCenaType = specialTypes.find((t) => t.slug === "santa-cena")
+      if (santaCenaType) {
+        setSpecialTypeId(String(santaCenaType.id))
+      }
+    }
+    hasSyncedLegacySantaCenaRef.current = true
+  }, [open, session, specialTypes, specialTypeId])
+
+  const handleSpecialTypeChange = (value: string) => {
+    hasSyncedLegacySantaCenaRef.current = true
+    setSpecialTypeId(value)
+    if (value === NONE_VALUE) {
+      setIsSantaCena(false)
+      return
+    }
+    const selected =
+      specialTypes.find((t) => String(t.id) === value) ??
+      (session?.special_type && String(session.special_type.id) === value
+        ? session.special_type
+        : undefined)
+    setIsSantaCena(selected?.slug === "santa-cena")
+  }
+
+  const handleSantaCenaToggle = (checked: boolean) => {
+    hasSyncedLegacySantaCenaRef.current = true
+    setIsSantaCena(checked)
+    const santaCenaType = specialTypes.find((t) => t.slug === "santa-cena")
+    if (checked) {
+      if (santaCenaType) {
+        setSpecialTypeId(String(santaCenaType.id))
+      } else if (specialTypeId !== NONE_VALUE) {
+        setSpecialTypeId(NONE_VALUE)
+      }
+    } else {
+      const currentType =
+        specialTypes.find((t) => String(t.id) === specialTypeId) ??
+        (session?.special_type && String(session.special_type.id) === specialTypeId
+          ? session.special_type
+          : undefined)
+      if (currentType?.slug === "santa-cena") {
+        setSpecialTypeId(NONE_VALUE)
+      }
+    }
+  }
 
   const handleSubmit = async () => {
     if (!session) return
@@ -89,9 +223,14 @@ export function EditSessionDialog({
       const parsedAttendance =
         actualAttendance.trim() === "" ? undefined : parseInt(actualAttendance, 10)
 
+      const resolvedSpecialTypeId =
+        specialTypeId === NONE_VALUE ? (isSantaCena ? undefined : null) : specialTypeId
+
       await onSubmit(session.id, {
         ...times,
         status,
+        venue_id: venueId === NONE_VALUE ? null : venueId,
+        special_type_id: resolvedSpecialTypeId,
         is_santa_cena: isSantaCena,
         actual_attendance:
           parsedAttendance !== undefined && !Number.isNaN(parsedAttendance)
@@ -195,11 +334,91 @@ export function EditSessionDialog({
             />
           </div>
 
+          <div className="grid gap-2">
+            <Label htmlFor="edit_session_venue">Espacio (opcional)</Label>
+            <Select
+              value={venueId}
+              onValueChange={setVenueId}
+              disabled={loadingVenues || isSubmitting}
+            >
+              <SelectTrigger id="edit_session_venue">
+                <SelectValue
+                  placeholder={loadingVenues ? "Cargando espacios..." : "Sin espacio específico"}
+                />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE_VALUE}>
+                  Sin espacio específico / Ubicación externa
+                </SelectItem>
+                {session.venue_id &&
+                  !venues.some((v) => String(v.id) === String(session.venue_id)) && (
+                    <SelectItem value={String(session.venue_id)}>
+                      {session.venue?.name || `Espacio #${session.venue_id}`}
+                    </SelectItem>
+                  )}
+                {venues.map((venue) => (
+                  <SelectItem key={String(venue.id)} value={String(venue.id)}>
+                    {venue.name}
+                    {venue.is_virtual ? " (Virtual)" : ""}
+                    {venue.capacity ? ` · Cap. ${venue.capacity}` : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {session.recurring_meetings?.location && (
+              <p className="text-xs text-muted-foreground">
+                Ubicación habitual del culto:{" "}
+                <span className="font-medium text-foreground">
+                  {session.recurring_meetings.venue?.name || session.recurring_meetings.location}
+                </span>
+              </p>
+            )}
+          </div>
+
+          <div className="grid gap-2">
+            <Label htmlFor="edit_special_type">Enfoque / Culto Especial</Label>
+            <Select
+              value={specialTypeId}
+              onValueChange={handleSpecialTypeChange}
+              disabled={loadingSpecialTypes || isSubmitting}
+            >
+              <SelectTrigger id="edit_special_type">
+                <SelectValue
+                  placeholder={
+                    loadingSpecialTypes ? "Cargando tipos..." : "Ninguno (Culto regular)"
+                  }
+                />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE_VALUE}>Ninguno (Culto regular)</SelectItem>
+                {session.special_type_id &&
+                  !specialTypes.some((t) => String(t.id) === String(session.special_type_id)) && (
+                    <SelectItem value={String(session.special_type_id)}>
+                      {session.special_type?.name || `Tipo #${session.special_type_id}`}
+                    </SelectItem>
+                  )}
+                {specialTypes.map((type) => (
+                  <SelectItem key={String(type.id)} value={String(type.id)}>
+                    <span className="inline-flex items-center gap-2">
+                      {type.badge_color && (
+                        <span
+                          className="inline-block h-2.5 w-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: type.badge_color }}
+                        />
+                      )}
+                      <span>{type.name}</span>
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
           <div className="flex items-center space-x-2">
             <Switch
               id="edit_is_santa_cena"
               checked={isSantaCena}
-              onCheckedChange={setIsSantaCena}
+              onCheckedChange={handleSantaCenaToggle}
               disabled={isSubmitting}
             />
             <Label htmlFor="edit_is_santa_cena">Es culto de Santa Cena</Label>

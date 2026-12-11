@@ -8,6 +8,7 @@ import {
   DollarSign,
   LayoutDashboard,
   Shield,
+  Settings,
   HandHeart,
   Music,
 } from "lucide-react"
@@ -136,6 +137,12 @@ export const adminSidebarConfig: ModuleSidebarConfig = {
           href: "/admin/roles",
           icon: Shield,
           permission: { resource: "roles", action: "read" },
+        },
+        {
+          title: "Configuración del Sistema",
+          href: "/admin/settings",
+          icon: Settings,
+          permission: { resource: "settings", action: "read" },
         },
       ],
     },

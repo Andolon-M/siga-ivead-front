@@ -29,6 +29,21 @@ export interface MinistryRef {
   name: string
 }
 
+export interface VenueRef {
+  id: string
+  name: string
+  capacity?: number | null
+  is_virtual?: boolean
+}
+
+export interface SpecialServiceTypeRef {
+  id: string
+  name: string
+  slug: string
+  badge_color?: string | null
+  default_image_url?: string | null
+}
+
 export interface RecurringMeeting {
   id: string
   name: string
@@ -38,6 +53,9 @@ export interface RecurringMeeting {
   start_time: string
   duration_minutes: number
   location: string
+  venue_id?: string | number | null
+  venue_name?: string | null
+  venue?: VenueRef | null
   ministry_id?: string | null
   ministry?: MinistryRef | null
   is_active: boolean
@@ -67,7 +85,14 @@ export interface MeetingSession {
     description?: string | null
     start_time?: string
     day_of_week?: DayOfWeek
+    venue_id?: string | number | null
+    venue?: VenueRef | null
   } | null
+  venue_id?: string | number | null
+  venue?: VenueRef | null
+  special_type_id?: string | number | null
+  special_type?: SpecialServiceTypeRef | null
+  special_image_url?: string | null
   session_date: string
   start_time: string
   end_time: string
@@ -110,6 +135,7 @@ export interface CreateRecurringMeetingRequest {
   start_time: string
   duration_minutes: number
   location: string
+  venue_id?: string | number | null
   ministry_id?: string
   is_active?: boolean
 }
@@ -122,6 +148,7 @@ export interface UpdateRecurringMeetingRequest {
   start_time?: string
   duration_minutes?: number
   location?: string
+  venue_id?: string | number | null
   ministry_id?: string
   is_active?: boolean
 }
@@ -148,6 +175,9 @@ export interface GenerateSessionsRequest {
 
 export interface CreateSessionRequest {
   recurring_meeting_id?: string
+  venue_id?: string | number | null
+  special_type_id?: string | number | null
+  special_image_url?: string | null
   session_date: string
   start_time: string
   end_time: string
@@ -156,6 +186,9 @@ export interface CreateSessionRequest {
 }
 
 export interface UpdateSessionRequest {
+  venue_id?: string | number | null
+  special_type_id?: string | number | null
+  special_image_url?: string | null
   session_date?: string
   start_time?: string
   end_time?: string

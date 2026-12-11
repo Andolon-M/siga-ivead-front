@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { toast } from "sonner"
 import { Button } from "@/shared/components/ui/button"
 import { Input } from "@/shared/components/ui/input"
@@ -20,10 +20,19 @@ import {
   SelectValue,
 } from "@/shared/components/ui/select"
 import { Switch } from "@/shared/components/ui/switch"
-import { CalendarDays } from "lucide-react"
+import { CalendarDays, MapPin } from "lucide-react"
 import { format } from "date-fns"
+import { axiosInstance } from "@/shared/api/axios.config"
+import { API_ENDPOINTS } from "@/shared/api/enpoints"
 import { getApiErrorMessage } from "../lib/session-time.utils"
-import type { CreateRecurringMeetingRequest, RecurrenceType, DayOfWeek } from "../types"
+import type {
+  CreateRecurringMeetingRequest,
+  RecurrenceType,
+  DayOfWeek,
+  VenueRef,
+} from "../types"
+
+const EXTERNAL_VENUE_VALUE = "external"
 
 const RECURRENCE_TYPES: { value: RecurrenceType; label: string; hint: string }[] = [
   { value: "WEEKLY", label: "Semanal", hint: "Se repite cada semana en el día elegido" },
@@ -68,6 +77,7 @@ const getInitialFormState = (): CreateRecurringMeetingRequest => ({
   start_time: "10:00",
   duration_minutes: 120,
   location: "",
+  venue_id: null,
   is_active: true,
 })
 
@@ -78,6 +88,9 @@ export function CreateServiceDialog({
   defaultDate,
 }: CreateServiceDialogProps) {
   const [formData, setFormData] = useState<CreateRecurringMeetingRequest>(getInitialFormState)
+  const [venues, setVenues] = useState<VenueRef[]>([])
+  const [loadingVenues, setLoadingVenues] = useState(false)
+  const [venueSelection, setVenueSelection] = useState<string>("")
   const [sessionDate, setSessionDate] = useState<string>(
     defaultDate ? format(defaultDate, "yyyy-MM-dd") : format(new Date(), "yyyy-MM-dd")
   )
@@ -85,11 +98,56 @@ export function CreateServiceDialog({
   const [sessionNotes, setSessionNotes] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
 
+  useEffect(() => {
+    if (!open) return
+
+    let active = true
+    const loadVenues = async () => {
+      try {
+        setLoadingVenues(true)
+        const res = await axiosInstance.get(API_ENDPOINTS.SETTINGS.VENUES + "?only_active=true")
+        if (!active) return
+        const raw = res.data?.data ?? res.data
+        const list = Array.isArray(raw) ? raw : Array.isArray(raw?.venues) ? raw.venues : []
+        setVenues(list)
+      } catch (err) {
+        console.error("Error al cargar espacios:", err)
+      } finally {
+        if (active) setLoadingVenues(false)
+      }
+    }
+
+    loadVenues()
+    return () => {
+      active = false
+    }
+  }, [open])
+
   const needsDayOfWeek = formData.recurrence_type === "WEEKLY" || formData.recurrence_type === "BIWEEKLY"
   const isCustom = formData.recurrence_type === "CUSTOM"
 
+  const handleVenueChange = (value: string) => {
+    setVenueSelection(value)
+    if (value === EXTERNAL_VENUE_VALUE) {
+      const wasInternal = venueSelection !== "" && venueSelection !== EXTERNAL_VENUE_VALUE
+      setFormData((prev) => ({
+        ...prev,
+        venue_id: null,
+        location: wasInternal ? "" : prev.location,
+      }))
+    } else {
+      const selected = venues.find((v) => String(v.id) === value)
+      setFormData((prev) => ({
+        ...prev,
+        venue_id: selected ? selected.id : value,
+        location: selected ? selected.name : prev.location,
+      }))
+    }
+  }
+
   const resetForm = () => {
     setFormData(getInitialFormState())
+    setVenueSelection("")
     setSessionDate(defaultDate ? format(defaultDate, "yyyy-MM-dd") : format(new Date(), "yyyy-MM-dd"))
     setIsSantaCena(false)
     setSessionNotes("")
@@ -98,6 +156,10 @@ export function CreateServiceDialog({
   const handleSubmit = async () => {
     if (!formData.name.trim() || formData.name.trim().length < 3) {
       toast.error("El nombre debe tener al menos 3 caracteres")
+      return
+    }
+    if (!venueSelection) {
+      toast.error("Selecciona un espacio o una ubicación externa")
       return
     }
     if (!formData.location.trim() || formData.location.trim().length < 3) {
@@ -115,10 +177,16 @@ export function CreateServiceDialog({
 
     try {
       setIsSubmitting(true)
+      const resolvedVenueId =
+        venueSelection === EXTERNAL_VENUE_VALUE || !venueSelection
+          ? null
+          : formData.venue_id ?? venueSelection
+
       const meetingPayload: CreateRecurringMeetingRequest = {
         ...formData,
         name: formData.name.trim(),
         location: formData.location.trim(),
+        venue_id: resolvedVenueId,
         description: formData.description?.trim() || undefined,
         day_of_week: needsDayOfWeek ? formData.day_of_week : undefined,
       }
@@ -278,14 +346,59 @@ export function CreateServiceDialog({
           </div>
 
           <div className="grid gap-2">
-            <Label htmlFor="location">Ubicación *</Label>
-            <Input
-              id="location"
-              placeholder="Ej: Templo Principal"
-              value={formData.location}
-              onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-              disabled={isSubmitting}
-            />
+            <Label htmlFor="service-venue">Espacio / Lugar *</Label>
+            <Select
+              value={venueSelection}
+              onValueChange={handleVenueChange}
+              disabled={loadingVenues || isSubmitting}
+            >
+              <SelectTrigger id="service-venue">
+                <SelectValue
+                  placeholder={
+                    loadingVenues
+                      ? "Cargando espacios..."
+                      : "Selecciona un espacio o ubicación externa"
+                  }
+                />
+              </SelectTrigger>
+              <SelectContent>
+                {venues.map((venue) => (
+                  <SelectItem key={String(venue.id)} value={String(venue.id)}>
+                    {venue.name}
+                    {venue.is_virtual ? " (Virtual)" : ""}
+                    {venue.capacity ? ` · Cap. ${venue.capacity}` : ""}
+                  </SelectItem>
+                ))}
+                <SelectItem value={EXTERNAL_VENUE_VALUE}>
+                  Ubicación externa (fuera de la iglesia)
+                </SelectItem>
+              </SelectContent>
+            </Select>
+
+            {venueSelection === EXTERNAL_VENUE_VALUE && (
+              <div className="grid gap-1.5 pt-1">
+                <Label htmlFor="location">Ubicación externa *</Label>
+                <Input
+                  id="location"
+                  placeholder="Ej: Finca de Retiros La Montaña"
+                  value={formData.location}
+                  onChange={(e) => setFormData({ ...formData, location: e.target.value })}
+                  disabled={isSubmitting}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Las ubicaciones externas no bloquean salones internos de la iglesia.
+                </p>
+              </div>
+            )}
+
+            {venueSelection && venueSelection !== EXTERNAL_VENUE_VALUE && (
+              <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5 text-primary shrink-0" />
+                <span>
+                  Espacio asignado: <strong className="text-foreground">{formData.location}</strong>
+                </span>
+              </p>
+            )}
           </div>
 
           {isCustom && (
@@ -344,6 +457,7 @@ export function CreateServiceDialog({
             disabled={
               isSubmitting ||
               !formData.name.trim() ||
+              !venueSelection ||
               !formData.location.trim() ||
               (needsDayOfWeek && !formData.day_of_week) ||
               (isCustom && !sessionDate)

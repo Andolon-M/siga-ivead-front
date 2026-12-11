@@ -14,13 +14,16 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/components/ui/select"
 import { Switch } from "@/shared/components/ui/switch"
 import { Checkbox } from "@/shared/components/ui/checkbox"
-import { Calendar, DollarSign, Globe, ImagePlus, Loader2, Lock, Trash2 } from "lucide-react"
+import { Calendar, DollarSign, Globe, ImagePlus, Loader2, Lock, MapPin, Trash2 } from "lucide-react"
+import { axiosInstance } from "@/shared/api/axios.config"
+import { API_ENDPOINTS } from "@/shared/api/enpoints"
 import { ministriesService } from "@/modules/ministries/services/ministries.service"
 import type { Ministry } from "@/modules/ministries/types"
-import type { CreateEventRequest, MemberStatus } from "../types"
+import type { CreateEventRequest, EventVenueRef, MemberStatus } from "../types"
 import { MEMBER_STATUS_LABELS } from "../types"
 
 const MEMBER_STATUS_OPTIONS: MemberStatus[] = ["VISITANTE", "ASISTENTE", "ACTIVO", "INACTIVO"]
+const EXTERNAL_VENUE_VALUE = "external"
 
 interface CreateEventDialogProps {
   open: boolean
@@ -31,6 +34,9 @@ interface CreateEventDialogProps {
 export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventDialogProps) {
   const [ministries, setMinistries] = useState<Ministry[]>([])
   const [loadingMinistries, setLoadingMinistries] = useState(false)
+  const [venues, setVenues] = useState<EventVenueRef[]>([])
+  const [loadingVenues, setLoadingVenues] = useState(false)
+  const [venueSelection, setVenueSelection] = useState<string>("")
   const [submitting, setSubmitting] = useState(false)
   const [formErrors, setFormErrors] = useState<Record<string, string>>({})
   const [imageFile, setImageFile] = useState<File | null>(null)
@@ -46,6 +52,7 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
     title: string
     description: string
     location: string
+    venue_id: string | number | null
     max_capacity?: number
     has_price: boolean
     price?: number
@@ -54,6 +61,7 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
     title: "",
     description: "",
     location: "",
+    venue_id: null,
     max_capacity: undefined,
     has_price: false,
     price: undefined,
@@ -101,10 +109,11 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
     setImagePreview(null)
   }
 
-  // Cargar ministerios cuando se abre el diálogo
+  // Cargar ministerios y espacios activos cuando se abre el diálogo
   useEffect(() => {
     if (open) {
       loadMinistries()
+      loadVenues()
       setFormErrors({})
     }
   }, [open])
@@ -122,6 +131,42 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
       console.error("Error al cargar ministerios:", err)
     } finally {
       setLoadingMinistries(false)
+    }
+  }
+
+  const loadVenues = async () => {
+    try {
+      setLoadingVenues(true)
+      const res = await axiosInstance.get(API_ENDPOINTS.SETTINGS.VENUES + "?only_active=true")
+      const raw = res.data?.data ?? res.data
+      const list = Array.isArray(raw) ? raw : Array.isArray(raw?.venues) ? raw.venues : []
+      setVenues(list)
+    } catch (err) {
+      console.error("Error al cargar espacios:", err)
+    } finally {
+      setLoadingVenues(false)
+    }
+  }
+
+  const handleVenueChange = (value: string) => {
+    setVenueSelection(value)
+    if (value === EXTERNAL_VENUE_VALUE) {
+      const wasInternal = venueSelection !== "" && venueSelection !== EXTERNAL_VENUE_VALUE
+      setFormData((prev) => ({
+        ...prev,
+        venue_id: null,
+        location: wasInternal ? "" : prev.location,
+      }))
+    } else {
+      const selected = venues.find((v) => String(v.id) === value)
+      setFormData((prev) => ({
+        ...prev,
+        venue_id: selected ? selected.id : value,
+        location: selected ? selected.name : prev.location,
+      }))
+    }
+    if (formErrors.location) {
+      setFormErrors((prev) => ({ ...prev, location: "" }))
     }
   }
 
@@ -144,7 +189,9 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
       errors.description = "La descripción no puede exceder 1000 caracteres"
     }
 
-    if (!formData.location.trim()) {
+    if (!venueSelection) {
+      errors.location = "Selecciona un espacio o una ubicación externa"
+    } else if (!formData.location.trim()) {
       errors.location = "La ubicación es requerida"
     } else if (formData.location.trim().length < 3) {
       errors.location = "La ubicación debe tener al menos 3 caracteres"
@@ -193,10 +240,16 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
 
     try {
       setSubmitting(true)
+      const resolvedVenueId =
+        venueSelection === EXTERNAL_VENUE_VALUE || !venueSelection
+          ? null
+          : formData.venue_id ?? venueSelection
+
       const payload: CreateEventRequest = {
         title: formData.title.trim(),
         description: formData.description.trim(),
         location: formData.location.trim(),
+        venue_id: resolvedVenueId,
         has_price: formData.has_price,
         has_multiple_sessions: hasMultipleSessions,
         is_public: isPublic,
@@ -209,6 +262,7 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
           ? {
               startDate: sessionStartDate,
               endDate: sessionEndDate,
+              venue_id: resolvedVenueId,
               observations: sessionObservations.trim() || undefined,
               is_public: isPublic,
               allowed_member_statuses: isPublic ? null : allowedMemberStatuses,
@@ -231,11 +285,13 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
       title: "",
       description: "",
       location: "",
+      venue_id: null,
       max_capacity: undefined,
       has_price: false,
       price: undefined,
       ministry_id: undefined,
     })
+    setVenueSelection("")
     setHasMultipleSessions(false)
     setSessionStartDate("")
     setSessionEndDate("")
@@ -294,19 +350,68 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
             )}
           </div>
 
-          {/* Ubicación */}
-          <div className="col-span-2 space-y-1.5">
-            <Label htmlFor="location">Ubicación *</Label>
-            <Input
-              id="location"
-              placeholder="Ej: Templo Principal / Sala de Conferencias"
-              value={formData.location}
-              onChange={(e) => {
-                setFormData({ ...formData, location: e.target.value })
-                if (formErrors.location) setFormErrors({ ...formErrors, location: "" })
-              }}
-              className={formErrors.location ? "border-destructive" : ""}
-            />
+          {/* Espacio / Lugar */}
+          <div className="col-span-2 space-y-2">
+            <Label htmlFor="venue_id">Espacio / Lugar *</Label>
+            <Select
+              value={venueSelection}
+              onValueChange={handleVenueChange}
+              disabled={loadingVenues || submitting}
+            >
+              <SelectTrigger
+                id="venue_id"
+                className={formErrors.location && !venueSelection ? "border-destructive" : ""}
+              >
+                <SelectValue
+                  placeholder={
+                    loadingVenues
+                      ? "Cargando espacios..."
+                      : "Selecciona un espacio o ubicación externa"
+                  }
+                />
+              </SelectTrigger>
+              <SelectContent>
+                {venues.map((venue) => (
+                  <SelectItem key={String(venue.id)} value={String(venue.id)}>
+                    {venue.name}
+                    {venue.is_virtual ? " (Virtual)" : ""}
+                    {venue.capacity ? ` · Cap. ${venue.capacity}` : ""}
+                  </SelectItem>
+                ))}
+                <SelectItem value={EXTERNAL_VENUE_VALUE}>
+                  Ubicación externa (fuera de la iglesia)
+                </SelectItem>
+              </SelectContent>
+            </Select>
+
+            {venueSelection === EXTERNAL_VENUE_VALUE && (
+              <div className="space-y-1.5 pt-1">
+                <Label htmlFor="location">Ubicación externa *</Label>
+                <Input
+                  id="location"
+                  placeholder="Ej: Finca de Retiros La Montaña"
+                  value={formData.location}
+                  onChange={(e) => {
+                    setFormData({ ...formData, location: e.target.value })
+                    if (formErrors.location) setFormErrors({ ...formErrors, location: "" })
+                  }}
+                  className={formErrors.location ? "border-destructive" : ""}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Las ubicaciones externas no bloquean salones internos de la iglesia.
+                </p>
+              </div>
+            )}
+
+            {venueSelection && venueSelection !== EXTERNAL_VENUE_VALUE && (
+              <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5 text-primary shrink-0" />
+                <span>
+                  Espacio asignado: <strong className="text-foreground">{formData.location}</strong>
+                </span>
+              </p>
+            )}
+
             {formErrors.location && (
               <p className="text-xs text-destructive">{formErrors.location}</p>
             )}

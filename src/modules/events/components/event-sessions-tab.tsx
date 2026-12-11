@@ -74,6 +74,7 @@ export interface EventSessionsTabProps {
   eventId: string | number
   sessions: EventSession[]
   loading: boolean
+  defaultVenueId?: string | number | null
   defaultLocation?: string
   defaultCapacity?: number | null
   defaultIsPublic?: boolean
@@ -145,6 +146,7 @@ export function EventSessionsTab({
   eventId: _eventId,
   sessions,
   loading,
+  defaultVenueId = null,
   defaultLocation = "",
   defaultCapacity = null,
   defaultIsPublic = true,
@@ -476,6 +478,7 @@ export function EventSessionsTab({
           if (!open) setEditingSession(null)
         }}
         session={editingSession}
+        defaultVenueId={defaultVenueId}
         defaultLocation={defaultLocation}
         defaultCapacity={defaultCapacity}
         defaultIsPublic={defaultIsPublic}

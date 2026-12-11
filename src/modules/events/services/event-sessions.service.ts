@@ -32,6 +32,20 @@ function normalizeSession(session: any): EventSession {
       ? Number(session.capacity)
       : 0
 
+  const venue = session.venue
+    ? {
+        id: session.venue.id,
+        name: session.venue.name || "",
+        capacity: session.venue.capacity ?? null,
+        is_virtual: Boolean(session.venue.is_virtual),
+      }
+    : null
+  const venueId =
+    session.venue_id !== undefined && session.venue_id !== null && String(session.venue_id).trim() !== ""
+      ? session.venue_id
+      : venue?.id ?? null
+  const venueName = session.venue_name || venue?.name || null
+
   return {
     ...session,
     id: session.id,
@@ -42,7 +56,10 @@ function normalizeSession(session: any): EventSession {
     endDate,
     start_date: startDate,
     end_date: endDate,
-    location: session.location || "",
+    location: session.location || venueName || "",
+    venue_id: venueId,
+    venue_name: venueName,
+    venue,
     capacity: Number.isNaN(capacity) ? 0 : capacity,
     status: session.status || "PLANIFICADO",
     is_public: session.is_public ?? true,
@@ -79,6 +96,13 @@ export const eventSessionsService = {
       end_date: toIsoDate(data.endDate),
       location: data.location ? data.location.trim() : "",
       observations: data.observations ? data.observations.trim() : null,
+    }
+
+    if (data.venue_id !== undefined) {
+      payload.venue_id =
+        data.venue_id !== null && String(data.venue_id).trim() !== ""
+          ? String(data.venue_id)
+          : null
     }
 
     if (
@@ -129,6 +153,12 @@ export const eventSessionsService = {
     }
     if (data.location !== undefined) {
       payload.location = data.location.trim()
+    }
+    if (data.venue_id !== undefined) {
+      payload.venue_id =
+        data.venue_id !== null && String(data.venue_id).trim() !== ""
+          ? String(data.venue_id)
+          : null
     }
     if (data.observations !== undefined) {
       payload.observations = data.observations ? data.observations.trim() : null

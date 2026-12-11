@@ -14,14 +14,17 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/components/ui/select"
 import { Switch } from "@/shared/components/ui/switch"
 import { Checkbox } from "@/shared/components/ui/checkbox"
-import { AlertTriangle, Calendar, DollarSign, Globe, ImagePlus, Loader2, Lock, Info, Trash2 } from "lucide-react"
+import { AlertTriangle, Calendar, DollarSign, Globe, ImagePlus, Loader2, Lock, Info, MapPin, Trash2 } from "lucide-react"
 import { toast } from "sonner"
+import { axiosInstance } from "@/shared/api/axios.config"
+import { API_ENDPOINTS } from "@/shared/api/enpoints"
 import { ministriesService } from "@/modules/ministries/services/ministries.service"
 import type { Ministry } from "@/modules/ministries/types"
-import type { Event, UpdateEventRequest, EventStatus, MemberStatus } from "../types"
+import type { Event, EventVenueRef, UpdateEventRequest, EventStatus, MemberStatus } from "../types"
 import { getAvailableStatusTransitions, MEMBER_STATUS_LABELS } from "../types"
 
 const MEMBER_STATUS_OPTIONS: MemberStatus[] = ["VISITANTE", "ASISTENTE", "ACTIVO", "INACTIVO"]
+const EXTERNAL_VENUE_VALUE = "external"
 
 interface EditEventDialogProps {
   open: boolean
@@ -33,6 +36,9 @@ interface EditEventDialogProps {
 export function EditEventDialog({ open, onOpenChange, event, onSubmit }: EditEventDialogProps) {
   const [ministries, setMinistries] = useState<Ministry[]>([])
   const [loadingMinistries, setLoadingMinistries] = useState(false)
+  const [venues, setVenues] = useState<EventVenueRef[]>([])
+  const [loadingVenues, setLoadingVenues] = useState(false)
+  const [venueSelection, setVenueSelection] = useState<string>(EXTERNAL_VENUE_VALUE)
   const [submitting, setSubmitting] = useState(false)
   const [formErrors, setFormErrors] = useState<Record<string, string>>({})
   const [imageFile, setImageFile] = useState<File | null>(null)
@@ -43,6 +49,7 @@ export function EditEventDialog({ open, onOpenChange, event, onSubmit }: EditEve
     title: string
     description: string
     location: string
+    venue_id: string | number | null
     max_capacity?: number
     status: EventStatus
     image_url?: string
@@ -56,6 +63,7 @@ export function EditEventDialog({ open, onOpenChange, event, onSubmit }: EditEve
     title: "",
     description: "",
     location: "",
+    venue_id: null,
     max_capacity: undefined,
     status: "PLANIFICADO",
     image_url: "",
@@ -74,26 +82,32 @@ export function EditEventDialog({ open, onOpenChange, event, onSubmit }: EditEve
     }
   }, [imagePreview])
 
-  // Cargar lista de ministerios
+  // Cargar lista de ministerios y espacios activos
   useEffect(() => {
     if (open) {
       loadMinistries()
+      loadVenues()
       setFormErrors({})
     }
   }, [open])
 
   // Llenar formulario con los datos actuales del evento
   useEffect(() => {
-    if (event) {
+    if (event && open) {
       const hasPrice = Boolean(event.has_price ?? event.hasPrice)
       const maxCap = event.max_capacity !== undefined && event.max_capacity !== null
         ? Number(event.max_capacity)
         : event.capacity !== undefined ? Number(event.capacity) : undefined
+      const initialVenueId =
+        event.venue_id !== undefined && event.venue_id !== null && String(event.venue_id).trim() !== ""
+          ? String(event.venue_id)
+          : null
 
       setFormData({
         title: event.title || "",
         description: event.description || "",
-        location: event.location || "",
+        location: event.location || event.venue_name || event.venue?.name || "",
+        venue_id: initialVenueId,
         max_capacity: maxCap,
         status: event.status || "PLANIFICADO",
         image_url: event.image_url || event.imageUrl || "",
@@ -106,12 +120,13 @@ export function EditEventDialog({ open, onOpenChange, event, onSubmit }: EditEve
         price: event.price !== undefined && event.price !== null ? Number(event.price) : undefined,
         ministry_id: event.ministry_id ? String(event.ministry_id) : undefined,
       })
+      setVenueSelection(initialVenueId ?? EXTERNAL_VENUE_VALUE)
       setImageFile(null)
       setImagePreview(null)
       setRemoveExistingImage(false)
       setMultipleSessionsWarning(null)
     }
-  }, [event])
+  }, [event, open])
 
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] || null
@@ -163,6 +178,44 @@ export function EditEventDialog({ open, onOpenChange, event, onSubmit }: EditEve
       console.error("Error al cargar ministerios:", err)
     } finally {
       setLoadingMinistries(false)
+    }
+  }
+
+  const loadVenues = async () => {
+    try {
+      setLoadingVenues(true)
+      const res = await axiosInstance.get(API_ENDPOINTS.SETTINGS.VENUES + "?only_active=true")
+      const raw = res.data?.data ?? res.data
+      const list = Array.isArray(raw) ? raw : Array.isArray(raw?.venues) ? raw.venues : []
+      setVenues(list)
+    } catch (err) {
+      console.error("Error al cargar espacios:", err)
+    } finally {
+      setLoadingVenues(false)
+    }
+  }
+
+  const handleVenueChange = (value: string) => {
+    setVenueSelection(value)
+    if (value === EXTERNAL_VENUE_VALUE) {
+      const wasInternal = venueSelection !== "" && venueSelection !== EXTERNAL_VENUE_VALUE
+      setFormData((prev) => ({
+        ...prev,
+        venue_id: null,
+        location: wasInternal ? "" : prev.location,
+      }))
+    } else {
+      const selected = venues.find((v) => String(v.id) === value)
+      setFormData((prev) => ({
+        ...prev,
+        venue_id: selected ? selected.id : value,
+        location: selected
+          ? selected.name
+          : event?.venue_name || event?.venue?.name || prev.location,
+      }))
+    }
+    if (formErrors.location) {
+      setFormErrors((prev) => ({ ...prev, location: "" }))
     }
   }
 
@@ -220,10 +273,16 @@ export function EditEventDialog({ open, onOpenChange, event, onSubmit }: EditEve
 
     try {
       setSubmitting(true)
+      const resolvedVenueId =
+        venueSelection === EXTERNAL_VENUE_VALUE || !venueSelection
+          ? null
+          : formData.venue_id ?? venueSelection
+
       const payload: UpdateEventRequest = {
         title: formData.title.trim(),
         description: formData.description.trim(),
         location: formData.location.trim(),
+        venue_id: resolvedVenueId,
         status: formData.status,
         has_price: formData.has_price,
         has_multiple_sessions: formData.has_multiple_sessions,
@@ -291,18 +350,71 @@ export function EditEventDialog({ open, onOpenChange, event, onSubmit }: EditEve
             )}
           </div>
 
-          {/* Ubicación */}
-          <div className="col-span-2 space-y-1.5">
-            <Label htmlFor="edit-location">Ubicación *</Label>
-            <Input
-              id="edit-location"
-              value={formData.location}
-              onChange={(e) => {
-                setFormData({ ...formData, location: e.target.value })
-                if (formErrors.location) setFormErrors({ ...formErrors, location: "" })
-              }}
-              className={formErrors.location ? "border-destructive" : ""}
-            />
+          {/* Espacio / Lugar */}
+          <div className="col-span-2 space-y-2">
+            <Label htmlFor="edit-venue">Espacio / Lugar *</Label>
+            <Select
+              value={venueSelection}
+              onValueChange={handleVenueChange}
+              disabled={loadingVenues || submitting}
+            >
+              <SelectTrigger id="edit-venue">
+                <SelectValue
+                  placeholder={
+                    loadingVenues
+                      ? "Cargando espacios..."
+                      : "Selecciona un espacio o ubicación externa"
+                  }
+                />
+              </SelectTrigger>
+              <SelectContent>
+                {event.venue_id &&
+                  !venues.some((v) => String(v.id) === String(event.venue_id)) && (
+                    <SelectItem value={String(event.venue_id)}>
+                      {event.venue_name || event.venue?.name || event.location || `Espacio #${event.venue_id}`}
+                    </SelectItem>
+                  )}
+                {venues.map((venue) => (
+                  <SelectItem key={String(venue.id)} value={String(venue.id)}>
+                    {venue.name}
+                    {venue.is_virtual ? " (Virtual)" : ""}
+                    {venue.capacity ? ` · Cap. ${venue.capacity}` : ""}
+                  </SelectItem>
+                ))}
+                <SelectItem value={EXTERNAL_VENUE_VALUE}>
+                  Ubicación externa (fuera de la iglesia)
+                </SelectItem>
+              </SelectContent>
+            </Select>
+
+            {venueSelection === EXTERNAL_VENUE_VALUE && (
+              <div className="space-y-1.5 pt-1">
+                <Label htmlFor="edit-location">Ubicación externa *</Label>
+                <Input
+                  id="edit-location"
+                  placeholder="Ej: Finca de Retiros La Montaña"
+                  value={formData.location}
+                  onChange={(e) => {
+                    setFormData({ ...formData, location: e.target.value })
+                    if (formErrors.location) setFormErrors({ ...formErrors, location: "" })
+                  }}
+                  className={formErrors.location ? "border-destructive" : ""}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Las ubicaciones externas no bloquean salones internos de la iglesia.
+                </p>
+              </div>
+            )}
+
+            {venueSelection && venueSelection !== EXTERNAL_VENUE_VALUE && (
+              <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5 text-primary shrink-0" />
+                <span>
+                  Espacio asignado: <strong className="text-foreground">{formData.location}</strong>
+                </span>
+              </p>
+            )}
+
             {formErrors.location && (
               <p className="text-xs text-destructive">{formErrors.location}</p>
             )}

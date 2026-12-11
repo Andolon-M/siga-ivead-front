@@ -153,10 +153,19 @@ export const API_ENDPOINTS = {
     DOWNLOAD: (id: number) => `/files/${id}/download`,
   },
   
-  // Settings
+  // Settings (Etapa 0: Centro de Configuración del Sistema)
   SETTINGS: {
     GET: "/settings",
     UPDATE: "/settings",
+    VENUES: "/settings/venues",
+    VENUE_DETAIL: (id: string | number) => `/settings/venues/${id}`,
+    SPECIAL_SERVICE_TYPES: "/settings/special-service-types",
+    SPECIAL_SERVICE_TYPE_DETAIL: (id: string | number) => `/settings/special-service-types/${id}`,
+    MINISTRY_ROLES: "/settings/ministry-roles",
+    MINISTRY_ROLE_DETAIL: (id: string | number) => `/settings/ministry-roles/${id}`,
+    API_TOKENS: "/settings/api-tokens",
+    API_TOKEN_REVOKE: (id: string | number) => `/settings/api-tokens/${id}/revoke`,
+    API_TOKEN_ROTATE: (id: string | number) => `/settings/api-tokens/${id}/rotate`,
   },
 
   // Meetings (Servicios / Reuniones Recurrentes)

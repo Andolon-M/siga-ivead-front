@@ -11,19 +11,30 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/components/ui/dialog"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/shared/components/ui/select"
 import { Switch } from "@/shared/components/ui/switch"
 import { Checkbox } from "@/shared/components/ui/checkbox"
-import { Globe, Loader2, Lock } from "lucide-react"
-import type { CreateSessionData, EventSession, MemberStatus } from "../types"
+import { Globe, Loader2, Lock, MapPin } from "lucide-react"
+import { axiosInstance } from "@/shared/api/axios.config"
+import { API_ENDPOINTS } from "@/shared/api/enpoints"
+import type { CreateSessionData, EventSession, EventVenueRef, MemberStatus } from "../types"
 import { MEMBER_STATUS_LABELS } from "../types"
 
 const MEMBER_STATUS_OPTIONS: MemberStatus[] = ["VISITANTE", "ASISTENTE", "ACTIVO", "INACTIVO"]
+const EXTERNAL_VENUE_VALUE = "external"
 
 export interface SessionFormDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   session?: EventSession | null
   defaultLocation?: string
+  defaultVenueId?: string | number | null
   defaultCapacity?: number | null
   defaultIsPublic?: boolean
   defaultAllowedStatuses?: MemberStatus[] | null
@@ -64,12 +75,19 @@ export function SessionFormDialog({
   onOpenChange,
   session,
   defaultLocation = "",
+  defaultVenueId = null,
   defaultCapacity = null,
   defaultIsPublic = true,
   defaultAllowedStatuses = null,
   onSubmit,
 }: SessionFormDialogProps) {
   const isEditing = Boolean(session)
+
+  const [venues, setVenues] = useState<EventVenueRef[]>([])
+  const [loadingVenues, setLoadingVenues] = useState(false)
+  const [venueSelection, setVenueSelection] = useState<string>("")
+  const [venueId, setVenueId] = useState<string | number | null>(null)
+  const [venueTouched, setVenueTouched] = useState(false)
 
   const [title, setTitle] = useState("")
   const [startDate, setStartDate] = useState("")
@@ -85,13 +103,48 @@ export function SessionFormDialog({
   useEffect(() => {
     if (!open) return
 
+    let active = true
+    const loadVenues = async () => {
+      try {
+        setLoadingVenues(true)
+        const res = await axiosInstance.get(API_ENDPOINTS.SETTINGS.VENUES + "?only_active=true")
+        if (!active) return
+        const raw = res.data?.data ?? res.data
+        const list = Array.isArray(raw) ? raw : Array.isArray(raw?.venues) ? raw.venues : []
+        setVenues(list)
+      } catch (err) {
+        console.error("Error al cargar espacios:", err)
+      } finally {
+        if (active) setLoadingVenues(false)
+      }
+    }
+
+    loadVenues()
+    return () => {
+      active = false
+    }
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+
     setErrors({})
+    setVenueTouched(false)
 
     if (session) {
+      const existingVenueId =
+        session.venue_id !== undefined &&
+        session.venue_id !== null &&
+        String(session.venue_id).trim() !== ""
+          ? String(session.venue_id)
+          : null
+
       setTitle(session.title || "")
       setStartDate(isoToDateTimeLocal(session.startDate || session.start_date))
       setEndDate(isoToDateTimeLocal(session.endDate || session.end_date))
-      setLocation(session.location || "")
+      setLocation(session.location || session.venue_name || session.venue?.name || "")
+      setVenueId(existingVenueId)
+      setVenueSelection(existingVenueId ?? EXTERNAL_VENUE_VALUE)
       setCapacity(
         session.capacity && session.capacity > 0 ? String(session.capacity) : ""
       )
@@ -104,10 +157,21 @@ export function SessionFormDialog({
       )
     } else {
       const inheritedPublic = defaultIsPublic ?? true
+      const inheritedVenueId =
+        defaultVenueId !== undefined &&
+        defaultVenueId !== null &&
+        String(defaultVenueId).trim() !== ""
+          ? String(defaultVenueId)
+          : null
+
       setTitle("")
       setStartDate("")
       setEndDate("")
       setLocation(defaultLocation || "")
+      setVenueId(inheritedVenueId)
+      setVenueSelection(
+        inheritedVenueId ?? (defaultLocation.trim() ? EXTERNAL_VENUE_VALUE : "")
+      )
       setCapacity(
         defaultCapacity && defaultCapacity > 0 ? String(defaultCapacity) : ""
       )
@@ -119,7 +183,47 @@ export function SessionFormDialog({
           : []
       )
     }
-  }, [open, session, defaultLocation, defaultCapacity, defaultIsPublic, defaultAllowedStatuses])
+  }, [
+    open,
+    session,
+    defaultLocation,
+    defaultVenueId,
+    defaultCapacity,
+    defaultIsPublic,
+    defaultAllowedStatuses,
+  ])
+
+  // Si se crea una nueva sesión con defaultLocation pero sin defaultVenueId,
+  // vincula automáticamente el espacio si el nombre coincide con un espacio activo.
+  useEffect(() => {
+    if (!open || session || venueTouched || defaultVenueId || !defaultLocation.trim()) return
+    const normalized = defaultLocation.trim().toLowerCase()
+    const matched = venues.find((v) => v.name.trim().toLowerCase() === normalized)
+    if (matched) {
+      setVenueSelection(String(matched.id))
+      setVenueId(matched.id)
+      setLocation(matched.name)
+    }
+  }, [open, session, venueTouched, defaultVenueId, defaultLocation, venues])
+
+  const handleVenueChange = (value: string) => {
+    setVenueTouched(true)
+    setVenueSelection(value)
+    if (value === EXTERNAL_VENUE_VALUE) {
+      const wasInternal = venueSelection !== "" && venueSelection !== EXTERNAL_VENUE_VALUE
+      setVenueId(null)
+      if (wasInternal) {
+        setLocation("")
+      }
+    } else {
+      const selected = venues.find((v) => String(v.id) === value)
+      setVenueId(selected ? selected.id : value)
+      if (selected) {
+        setLocation(selected.name)
+      }
+    }
+    clearFieldError("location")
+  }
 
   const clearFieldError = (field: string) => {
     setErrors((prev) => {
@@ -203,6 +307,10 @@ export function SessionFormDialog({
         startDate: dateTimeLocalToIso(startDate),
         endDate: dateTimeLocalToIso(endDate),
         location: location.trim(),
+        venue_id:
+          venueSelection === EXTERNAL_VENUE_VALUE || !venueSelection
+            ? null
+            : venueId ?? venueSelection,
         capacity: capacity.trim() !== "" ? Number(capacity) : 0,
         observations: observations.trim() || null,
         is_public: isPublic,
@@ -295,17 +403,72 @@ export function SessionFormDialog({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="session-location">Ubicación</Label>
-            <Input
-              id="session-location"
-              placeholder="Ej: Auditorio Principal"
-              value={location}
-              onChange={(e) => {
-                setLocation(e.target.value)
-                clearFieldError("location")
-              }}
-              disabled={submitting}
-            />
+            <Label htmlFor="session-venue">Espacio / Lugar</Label>
+            <Select
+              value={venueSelection}
+              onValueChange={handleVenueChange}
+              disabled={loadingVenues || submitting}
+            >
+              <SelectTrigger id="session-venue">
+                <SelectValue
+                  placeholder={
+                    loadingVenues
+                      ? "Cargando espacios..."
+                      : "Selecciona un espacio o ubicación externa"
+                  }
+                />
+              </SelectTrigger>
+              <SelectContent>
+                {session?.venue_id &&
+                  !venues.some((v) => String(v.id) === String(session.venue_id)) && (
+                    <SelectItem value={String(session.venue_id)}>
+                      {session.venue_name ||
+                        session.venue?.name ||
+                        session.location ||
+                        `Espacio #${session.venue_id}`}
+                    </SelectItem>
+                  )}
+                {venues.map((venue) => (
+                  <SelectItem key={String(venue.id)} value={String(venue.id)}>
+                    {venue.name}
+                    {venue.is_virtual ? " (Virtual)" : ""}
+                    {venue.capacity ? ` · Cap. ${venue.capacity}` : ""}
+                  </SelectItem>
+                ))}
+                <SelectItem value={EXTERNAL_VENUE_VALUE}>
+                  Ubicación externa (fuera de la iglesia)
+                </SelectItem>
+              </SelectContent>
+            </Select>
+
+            {venueSelection === EXTERNAL_VENUE_VALUE && (
+              <div className="space-y-1.5 pt-1">
+                <Label htmlFor="session-location">Ubicación externa</Label>
+                <Input
+                  id="session-location"
+                  placeholder="Ej: Finca de Retiros La Montaña"
+                  value={location}
+                  onChange={(e) => {
+                    setLocation(e.target.value)
+                    clearFieldError("location")
+                  }}
+                  disabled={submitting}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Las ubicaciones externas no bloquean salones internos de la iglesia.
+                </p>
+              </div>
+            )}
+
+            {venueSelection && venueSelection !== EXTERNAL_VENUE_VALUE && (
+              <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5 text-primary shrink-0" />
+                <span>
+                  Espacio asignado: <strong className="text-foreground">{location}</strong>
+                </span>
+              </p>
+            )}
+
             {errors.location && (
               <p className="text-xs text-destructive">{errors.location}</p>
             )}

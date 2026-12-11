@@ -28,6 +28,18 @@ import type {
   PublicSetlistResponse,
 } from "../types"
 
+function normalizeNullableId(value?: string | number | null): string | null | undefined {
+  if (value === undefined) return undefined
+  if (value === null || String(value).trim() === "") return null
+  return String(value)
+}
+
+function normalizeNullableText(value?: string | null): string | null | undefined {
+  if (value === undefined) return undefined
+  if (value === null || value.trim() === "") return null
+  return value.trim()
+}
+
 export const meetingsService = {
   // ========== Reuniones Recurrentes ==========
 
@@ -61,9 +73,13 @@ export const meetingsService = {
   async createRecurringMeeting(
     data: CreateRecurringMeetingRequest
   ): Promise<RecurringMeeting> {
+    const payload: CreateRecurringMeetingRequest = {
+      ...data,
+      ...(data.venue_id !== undefined ? { venue_id: normalizeNullableId(data.venue_id) } : {}),
+    }
     const response = await axiosInstance.post<ApiResponse<RecurringMeeting>>(
       API_ENDPOINTS.MEETINGS.RECURRING.CREATE,
-      data
+      payload
     )
     return response.data.data
   },
@@ -72,9 +88,13 @@ export const meetingsService = {
     id: string,
     data: UpdateRecurringMeetingRequest
   ): Promise<RecurringMeeting> {
+    const payload: UpdateRecurringMeetingRequest = {
+      ...data,
+      ...(data.venue_id !== undefined ? { venue_id: normalizeNullableId(data.venue_id) } : {}),
+    }
     const response = await axiosInstance.put<ApiResponse<RecurringMeeting>>(
       API_ENDPOINTS.MEETINGS.RECURRING.UPDATE(id),
-      data
+      payload
     )
     return response.data.data
   },
@@ -164,17 +184,37 @@ export const meetingsService = {
   },
 
   async createSession(data: CreateSessionRequest): Promise<MeetingSession> {
+    const payload: CreateSessionRequest = {
+      ...data,
+      ...(data.venue_id !== undefined ? { venue_id: normalizeNullableId(data.venue_id) } : {}),
+      ...(data.special_type_id !== undefined
+        ? { special_type_id: normalizeNullableId(data.special_type_id) }
+        : {}),
+      ...(data.special_image_url !== undefined
+        ? { special_image_url: normalizeNullableText(data.special_image_url) }
+        : {}),
+    }
     const response = await axiosInstance.post<ApiResponse<MeetingSession>>(
       API_ENDPOINTS.MEETINGS.SESSIONS.CREATE,
-      data
+      payload
     )
     return response.data.data
   },
 
   async updateSession(id: string, data: UpdateSessionRequest): Promise<MeetingSession> {
+    const payload: UpdateSessionRequest = {
+      ...data,
+      ...(data.venue_id !== undefined ? { venue_id: normalizeNullableId(data.venue_id) } : {}),
+      ...(data.special_type_id !== undefined
+        ? { special_type_id: normalizeNullableId(data.special_type_id) }
+        : {}),
+      ...(data.special_image_url !== undefined
+        ? { special_image_url: normalizeNullableText(data.special_image_url) }
+        : {}),
+    }
     const response = await axiosInstance.put<ApiResponse<MeetingSession>>(
       API_ENDPOINTS.MEETINGS.SESSIONS.UPDATE(id),
-      data
+      payload
     )
     return response.data.data
   },

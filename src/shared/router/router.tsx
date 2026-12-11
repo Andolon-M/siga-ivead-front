@@ -13,6 +13,7 @@ import { TeamsPage } from '@/modules/teams/pages'
 import { ReportsPage, WitnessSigningPage } from '@/modules/reports/pages'
 import { FilesPage } from '@/modules/files/pages'
 import { RolesPage } from '@/modules/roles/pages'
+import { SettingsPage } from '@/modules/settings/pages'
 import { MassMessagingPage } from '@/modules/mass-messaging/pages'
 import { MetaTemplatesPage, MetaTemplateDetailPage } from '@/modules/meta-templates/pages'
 import { SaraChatsPage, SaraChatDetailPage, EmptyChatSelection } from '@/modules/sara-chats/pages'
@@ -170,6 +171,14 @@ export default function AppRouter() {
           element={
             <ProtectedRoute requirePermission={{ resource: "roles", action: "read" }}>
               <RolesPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="settings"
+          element={
+            <ProtectedRoute requirePermission={{ resource: "settings", action: "read" }}>
+              <SettingsPage />
             </ProtectedRoute>
           }
         />
