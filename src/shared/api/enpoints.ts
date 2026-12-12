@@ -153,10 +153,43 @@ export const API_ENDPOINTS = {
     DOWNLOAD: (id: number) => `/files/${id}/download`,
   },
   
-  // Settings
+  // Settings (Etapa 0: Centro de Configuración del Sistema)
   SETTINGS: {
     GET: "/settings",
     UPDATE: "/settings",
+    VENUES: "/settings/venues",
+    VENUE_DETAIL: (id: string | number) => `/settings/venues/${id}`,
+    SPECIAL_SERVICE_TYPES: "/settings/special-service-types",
+    SPECIAL_SERVICE_TYPE_DETAIL: (id: string | number) => `/settings/special-service-types/${id}`,
+    MINISTRY_ROLES: "/settings/ministry-roles",
+    MINISTRY_ROLE_DETAIL: (id: string | number) => `/settings/ministry-roles/${id}`,
+    API_TOKENS: "/settings/api-tokens",
+    API_TOKEN_REVOKE: (id: string | number) => `/settings/api-tokens/${id}/revoke`,
+    API_TOKEN_ROTATE: (id: string | number) => `/settings/api-tokens/${id}/rotate`,
+    NOTIFICATION_TEMPLATES: "/settings/notification-templates",
+    NOTIFICATION_TEMPLATE_DETAIL: (id: string | number) => `/settings/notification-templates/${id}`,
+    REMINDER_LOGS: "/settings/reminder-logs",
+  },
+
+  // Calendar (Etapa 1 & 2: Matriz de Calendario Organizacional, Reuniones Internas y Asistencia Dual)
+  CALENDAR: {
+    PUBLIC_FEATURED: "/calendar/public-featured",
+    META: "/calendar/meta",
+    MEMBERS_LOOKUP: "/calendar/members-lookup",
+    ENTRIES: "/calendar/entries",
+    ENTRY_DETAIL: (id: string | number) => `/calendar/entries/${id}`,
+    CHECK_CONFLICTS: "/calendar/check-conflicts",
+    LINK_ENTRY: (id: string | number) => `/calendar/entries/${id}/link`,
+    AUDIENCE_PREVIEW: (id: string | number) => `/calendar/entries/${id}/audience-preview`,
+    ATTENDANCE: (id: string | number) => `/calendar/entries/${id}/attendance`,
+    ATTENDANCE_SYNC: (id: string | number) => `/calendar/entries/${id}/attendance/sync-convocados`,
+    ATTENDANCE_MEMBER: (id: string | number, memberId: string | number) =>
+      `/calendar/entries/${id}/attendance/${memberId}`,
+    ATTENDANCE_QR: (id: string | number, memberId: string | number) =>
+      `/calendar/entries/${id}/attendance/${memberId}/qr`,
+    CHECK_IN: (id: string | number) => `/calendar/entries/${id}/check-in`,
+    ENTRY_REMINDERS: (id: string | number) => `/calendar/entries/${id}/reminders`,
+    RUN_REMINDERS_NOW: "/calendar/reminders/run-now",
   },
 
   // Meetings (Servicios / Reuniones Recurrentes)

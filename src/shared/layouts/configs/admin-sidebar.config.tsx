@@ -4,10 +4,12 @@ import {
   Church,
   Calendar,
   CalendarDays,
+  CalendarRange,
   FileText,
   DollarSign,
   LayoutDashboard,
   Shield,
+  Settings,
   HandHeart,
   Music,
 } from "lucide-react"
@@ -67,6 +69,12 @@ export const adminSidebarConfig: ModuleSidebarConfig = {
           href: "/admin/ministries",
           icon: Church,
           permission: { resource: "ministries", action: "read" },
+        },
+        {
+          title: "Calendario",
+          href: "/admin/calendar",
+          icon: CalendarRange,
+          permission: { resource: "calendar", action: "read" },
         },
         {
           title: "Cultos",
@@ -136,6 +144,12 @@ export const adminSidebarConfig: ModuleSidebarConfig = {
           href: "/admin/roles",
           icon: Shield,
           permission: { resource: "roles", action: "read" },
+        },
+        {
+          title: "Configuración del Sistema",
+          href: "/admin/settings",
+          icon: Settings,
+          permission: { resource: "settings", action: "read" },
         },
       ],
     },

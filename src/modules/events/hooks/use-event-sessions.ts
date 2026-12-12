@@ -27,6 +27,16 @@ function sortSessionsByStartDate(list: EventSession[]): EventSession[] {
   })
 }
 
+function isCalendarConflictError(err: unknown): boolean {
+  const axiosErr = err as {
+    response?: { status?: number; data?: { data?: { conflicts?: unknown } } }
+  }
+  return (
+    axiosErr?.response?.status === 409 &&
+    Array.isArray(axiosErr?.response?.data?.data?.conflicts)
+  )
+}
+
 export function useEventSessions(eventId: string | number | undefined) {
   const [sessions, setSessions] = useState<EventSession[]>([])
   const [loading, setLoading] = useState(true)
@@ -67,7 +77,9 @@ export function useEventSessions(eventId: string | number | undefined) {
         setSessions((prev) => sortSessionsByStartDate([...prev, created]))
         toast.success("Sesión creada exitosamente")
       } catch (err) {
-        toast.error(getErrorMessage(err, "Error al crear la sesión"))
+        if (!isCalendarConflictError(err)) {
+          toast.error(getErrorMessage(err, "Error al crear la sesión"))
+        }
         throw err
       }
     },
@@ -93,7 +105,9 @@ export function useEventSessions(eventId: string | number | undefined) {
         )
         toast.success("Sesión actualizada exitosamente")
       } catch (err) {
-        toast.error(getErrorMessage(err, "Error al actualizar la sesión"))
+        if (!isCalendarConflictError(err)) {
+          toast.error(getErrorMessage(err, "Error al actualizar la sesión"))
+        }
         throw err
       }
     },

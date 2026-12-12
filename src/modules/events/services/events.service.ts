@@ -57,12 +57,29 @@ function normalizeEvent(event: any): Event {
   const hasPrice = event.has_price !== undefined ? Boolean(event.has_price) : Boolean(event.hasPrice)
   const price = event.price !== undefined && event.price !== null ? Number(event.price) : undefined
 
+  const venue = event.venue
+    ? {
+        id: event.venue.id,
+        name: event.venue.name || "",
+        capacity: event.venue.capacity ?? null,
+        is_virtual: Boolean(event.venue.is_virtual),
+      }
+    : null
+  const venueId =
+    event.venue_id !== undefined && event.venue_id !== null && String(event.venue_id).trim() !== ""
+      ? event.venue_id
+      : venue?.id ?? null
+  const venueName = event.venue_name || venue?.name || null
+
   return {
     ...event,
     id: event.id,
     title: event.title || "",
     description: event.description || "",
-    location: event.location || "",
+    location: event.location || venueName || "",
+    venue_id: venueId,
+    venue_name: venueName,
+    venue,
     status: event.status || "PLANIFICADO",
     max_capacity: maxCapacity,
     capacity: maxCapacity,
@@ -105,6 +122,7 @@ export const eventsService = {
     if (filters?.status) params.append("status", filters.status)
     if (filters?.responsible_id) params.append("responsible_id", String(filters.responsible_id))
     if (filters?.ministry_id) params.append("ministry_id", String(filters.ministry_id))
+    if (filters?.venue_id) params.append("venue_id", String(filters.venue_id))
     if (filters?.has_price !== undefined) params.append("has_price", String(filters.has_price))
     if (filters?.limit) params.append("limit", String(filters.limit))
     if (filters?.offset) params.append("offset", String(filters.offset))
@@ -175,12 +193,21 @@ export const eventsService = {
     const allowedMemberStatuses = isPublic
       ? null
       : (Array.isArray(data.allowed_member_statuses) ? data.allowed_member_statuses : null)
+    const resolvedVenueId =
+      data.venue_id !== undefined && data.venue_id !== null && String(data.venue_id).trim() !== ""
+        ? String(data.venue_id)
+        : null
 
     if (data.imageFile) {
       const formData = new FormData()
       formData.append("title", data.title.trim())
       formData.append("description", data.description.trim())
       formData.append("location", data.location.trim())
+      if (resolvedVenueId !== null) {
+        formData.append("venue_id", resolvedVenueId)
+      } else if (data.venue_id === null) {
+        formData.append("venue_id", "")
+      }
       formData.append("has_price", String(Boolean(data.has_price)))
       formData.append("has_multiple_sessions", String(Boolean(data.has_multiple_sessions)))
       formData.append("is_public", String(Boolean(isPublic)))
@@ -213,6 +240,7 @@ export const eventsService = {
         title: data.title.trim(),
         description: data.description.trim(),
         location: data.location.trim(),
+        venue_id: resolvedVenueId,
         has_price: Boolean(data.has_price),
         has_multiple_sessions: Boolean(data.has_multiple_sessions),
         is_public: Boolean(isPublic),
@@ -252,11 +280,16 @@ export const eventsService = {
       const sessionAllowedStatuses = sessionIsPublic
         ? null
         : (data.initial_session.allowed_member_statuses ?? allowedMemberStatuses)
+      const sessionVenueId =
+        data.initial_session.venue_id !== undefined
+          ? data.initial_session.venue_id
+          : (createdEvent.venue_id ?? resolvedVenueId)
       await eventSessionsService.createSession(createdEvent.id, {
         title: createdEvent.title,
         startDate: startIso,
         endDate: endIso,
         location: createdEvent.location,
+        venue_id: sessionVenueId,
         capacity: createdEvent.max_capacity || 100,
         observations: data.initial_session.observations || null,
         is_public: sessionIsPublic,
@@ -281,6 +314,14 @@ export const eventsService = {
       if (data.title !== undefined) formData.append("title", data.title.trim())
       if (data.description !== undefined) formData.append("description", data.description.trim())
       if (data.location !== undefined) formData.append("location", data.location.trim())
+      if (data.venue_id !== undefined) {
+        formData.append(
+          "venue_id",
+          data.venue_id !== null && String(data.venue_id).trim() !== ""
+            ? String(data.venue_id)
+            : ""
+        )
+      }
       if (data.status !== undefined) formData.append("status", data.status)
       if (data.max_capacity !== undefined && data.max_capacity !== null) {
         formData.append("max_capacity", String(Number(data.max_capacity)))
@@ -322,6 +363,12 @@ export const eventsService = {
     if (data.title !== undefined) payload.title = data.title.trim()
     if (data.description !== undefined) payload.description = data.description.trim()
     if (data.location !== undefined) payload.location = data.location.trim()
+    if (data.venue_id !== undefined) {
+      payload.venue_id =
+        data.venue_id !== null && String(data.venue_id).trim() !== ""
+          ? String(data.venue_id)
+          : null
+    }
     if (data.status !== undefined) payload.status = data.status
     if (data.remove_image) {
       payload.remove_image = true

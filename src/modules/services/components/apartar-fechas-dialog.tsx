@@ -5,7 +5,8 @@ import { Button } from "@/shared/components/ui/button"
 import { Label } from "@/shared/components/ui/label"
 import { Input } from "@/shared/components/ui/input"
 import { Textarea } from "@/shared/components/ui/textarea"
-import { Switch } from "@/shared/components/ui/switch"
+import { axiosInstance } from "@/shared/api/axios.config"
+import { API_ENDPOINTS } from "@/shared/api/enpoints"
 import {
   Dialog,
   DialogContent,
@@ -21,12 +22,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select"
+import {
+  ConflictResolutionDialog,
+  type ConflictItem,
+} from "@/shared/components/conflict-resolution-dialog"
 import { buildSessionIsoTimes, getApiErrorMessage } from "../lib/session-time.utils"
 import type {
   RecurringMeeting,
   GenerateSessionsRequest,
   CreateSessionRequest,
+  SpecialServiceTypeRef,
 } from "../types"
+
+const NONE_SPECIAL_TYPE = "none"
 
 interface ApartarFechasDialogProps {
   open: boolean
@@ -80,24 +88,63 @@ export function ApartarFechasDialog({
   )
   const [startTime, setStartTime] = useState("10:00")
   const [durationMinutes, setDurationMinutes] = useState(120)
-  const [isSantaCena, setIsSantaCena] = useState(false)
+  const [specialTypeId, setSpecialTypeId] = useState<string>(NONE_SPECIAL_TYPE)
+  const [specialTypes, setSpecialTypes] = useState<SpecialServiceTypeRef[]>([])
+  const [loadingSpecialTypes, setLoadingSpecialTypes] = useState(false)
   const [notes, setNotes] = useState("")
 
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [conflictState, setConflictState] = useState<{
+    conflicts: ConflictItem[]
+    warnings: ConflictItem[]
+    canOverride: boolean
+  } | null>(null)
+  const [pendingPayload, setPendingPayload] = useState<CreateSessionRequest | null>(null)
+  const [conflictSubmitting, setConflictSubmitting] = useState(false)
 
   const activeMeetings = meetings.filter((m) => m.is_active)
   const selectedMeeting = activeMeetings.find((m) => m.id === recurringMeetingId)
   const isCustomMeeting = selectedMeeting?.recurrence_type === "CUSTOM"
 
-  // Sincronizar meeting por defecto cuando se abre el modal
+  // Sincronizar meeting por defecto y cargar tipos de cultos especiales
   useEffect(() => {
-    if (open) {
-      if (defaultMeetingId) {
-        setRecurringMeetingId(defaultMeetingId)
+    if (!open) {
+      setConflictState(null)
+      setPendingPayload(null)
+      return
+    }
+    if (defaultMeetingId) {
+      setRecurringMeetingId(defaultMeetingId)
+    }
+    if (defaultDate) {
+      setSessionDate(format(defaultDate, "yyyy-MM-dd"))
+    }
+
+    let active = true
+    const loadSpecialTypes = async () => {
+      try {
+        setLoadingSpecialTypes(true)
+        const res = await axiosInstance.get(
+          API_ENDPOINTS.SETTINGS.SPECIAL_SERVICE_TYPES + "?only_active=true"
+        )
+        if (!active) return
+        const raw = res.data?.data ?? res.data
+        const list = Array.isArray(raw)
+          ? raw
+          : Array.isArray(raw?.special_service_types)
+            ? raw.special_service_types
+            : []
+        setSpecialTypes(list)
+      } catch (err) {
+        console.error("Error al cargar tipos de cultos especiales:", err)
+      } finally {
+        if (active) setLoadingSpecialTypes(false)
       }
-      if (defaultDate) {
-        setSessionDate(format(defaultDate, "yyyy-MM-dd"))
-      }
+    }
+
+    void loadSpecialTypes()
+    return () => {
+      active = false
     }
   }, [open, defaultMeetingId, defaultDate])
 
@@ -113,8 +160,44 @@ export function ApartarFechasDialog({
 
   const effectiveMode: ScheduleMode = isCustomMeeting ? "single" : mode
 
+  const extractConflictState = (error: unknown) => {
+    const err = error as {
+      response?: {
+        status?: number
+        data?: {
+          data?: {
+            conflicts?: ConflictItem[]
+            warnings?: ConflictItem[]
+            can_override?: boolean
+          }
+        }
+      }
+    }
+    const statusCode = err?.response?.status
+    const conflictData = err?.response?.data?.data
+    if (statusCode === 409 && Array.isArray(conflictData?.conflicts)) {
+      return {
+        conflicts: conflictData.conflicts,
+        warnings: Array.isArray(conflictData.warnings) ? conflictData.warnings : [],
+        canOverride: Boolean(conflictData.can_override),
+      }
+    }
+    return null
+  }
+
+  const resetAndClose = () => {
+    setConflictState(null)
+    setPendingPayload(null)
+    onOpenChange(false)
+    setRecurringMeetingId("")
+    setNotes("")
+    setSpecialTypeId(NONE_SPECIAL_TYPE)
+  }
+
   const handleSubmit = async () => {
     if (!recurringMeetingId) return
+
+    let singlePayload: CreateSessionRequest | null = null
 
     try {
       setIsSubmitting(true)
@@ -124,12 +207,13 @@ export function ApartarFechasDialog({
           return
         }
         const times = buildSessionIsoTimes(sessionDate, startTime, durationMinutes)
-        await onCreateSession({
+        singlePayload = {
           recurring_meeting_id: recurringMeetingId,
           ...times,
-          is_santa_cena: isSantaCena,
+          special_type_id: specialTypeId === NONE_SPECIAL_TYPE ? null : specialTypeId,
           notes: notes.trim() || undefined,
-        })
+        }
+        await onCreateSession(singlePayload)
         toast.success(`Sesión agendada para ${selectedMeeting?.name ?? "el servicio"}`)
       } else {
         const result = await onGenerateSessions({
@@ -148,11 +232,16 @@ export function ApartarFechasDialog({
         }
       }
 
-      onOpenChange(false)
-      setRecurringMeetingId("")
-      setNotes("")
-      setIsSantaCena(false)
+      resetAndClose()
     } catch (error) {
+      if (effectiveMode === "single" && singlePayload) {
+        const detected = extractConflictState(error)
+        if (detected) {
+          setPendingPayload(singlePayload)
+          setConflictState(detected)
+          return
+        }
+      }
       toast.error(
         getApiErrorMessage(
           error,
@@ -166,10 +255,56 @@ export function ApartarFechasDialog({
     }
   }
 
+  const handleLinkToEntry = async (entryId: string | number) => {
+    if (!pendingPayload) return
+    try {
+      setConflictSubmitting(true)
+      await onCreateSession({
+        ...pendingPayload,
+        linked_entry_id: entryId,
+      })
+      toast.success(`Sesión agendada y vinculada para ${selectedMeeting?.name ?? "el servicio"}`)
+      resetAndClose()
+    } catch (error) {
+      const detected = extractConflictState(error)
+      if (detected) {
+        setConflictState(detected)
+        return
+      }
+      toast.error(getApiErrorMessage(error, "Error al agendar la sesión"))
+    } finally {
+      setConflictSubmitting(false)
+    }
+  }
+
+  const handleOverrideConfirm = async (reason: string) => {
+    if (!pendingPayload) return
+    try {
+      setConflictSubmitting(true)
+      await onCreateSession({
+        ...pendingPayload,
+        override_conflict: true,
+        conflict_override_reason: reason,
+      })
+      toast.success(`Sesión agendada para ${selectedMeeting?.name ?? "el servicio"}`)
+      resetAndClose()
+    } catch (error) {
+      const detected = extractConflictState(error)
+      if (detected) {
+        setConflictState(detected)
+        return
+      }
+      toast.error(getApiErrorMessage(error, "Error al agendar la sesión"))
+    } finally {
+      setConflictSubmitting(false)
+    }
+  }
+
   const monthLabel = MONTHS.find((m) => m.value === month)?.label ?? ""
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>Apartar fechas</DialogTitle>
@@ -335,14 +470,37 @@ export function ApartarFechasDialog({
                   />
                 </div>
               </div>
-              <div className="flex items-center space-x-2">
-                <Switch
-                  id="manual_santa_cena"
-                  checked={isSantaCena}
-                  onCheckedChange={setIsSantaCena}
-                  disabled={isSubmitting}
-                />
-                <Label htmlFor="manual_santa_cena">Es culto de Santa Cena</Label>
+              <div className="grid gap-2">
+                <Label htmlFor="manual_special_type">Enfoque / Culto Especial</Label>
+                <Select
+                  value={specialTypeId}
+                  onValueChange={setSpecialTypeId}
+                  disabled={loadingSpecialTypes || isSubmitting}
+                >
+                  <SelectTrigger id="manual_special_type">
+                    <SelectValue
+                      placeholder={
+                        loadingSpecialTypes ? "Cargando tipos..." : "Ninguno (Culto regular)"
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE_SPECIAL_TYPE}>Ninguno (Culto regular)</SelectItem>
+                    {specialTypes.map((type) => (
+                      <SelectItem key={String(type.id)} value={String(type.id)}>
+                        <span className="inline-flex items-center gap-2">
+                          {type.badge_color && (
+                            <span
+                              className="inline-block h-2.5 w-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: type.badge_color }}
+                            />
+                          )}
+                          <span>{type.name}</span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="manual_notes">Notas (opcional)</Label>
@@ -386,5 +544,21 @@ export function ApartarFechasDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+
+      <ConflictResolutionDialog
+        open={Boolean(conflictState)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setConflictState(null)
+          }
+        }}
+        conflicts={conflictState?.conflicts ?? []}
+        warnings={conflictState?.warnings ?? []}
+        canOverride={conflictState?.canOverride ?? false}
+        submitting={conflictSubmitting}
+        onLinkToEntry={handleLinkToEntry}
+        onOverrideConfirm={handleOverrideConfirm}
+      />
+    </>
   )
 }

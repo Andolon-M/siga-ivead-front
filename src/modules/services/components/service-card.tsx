@@ -1,4 +1,4 @@
-import { Church, Calendar, Clock, MapPin, Wheat, SignpostBig } from "lucide-react"
+import { Church, Calendar, Clock, MapPin, Wheat, SignpostBig, Sparkles } from "lucide-react"
 import { Card, CardContent } from "@/shared/components/ui/card"
 import { Badge } from "@/shared/components/ui/badge"
 import { format } from "date-fns"
@@ -24,9 +24,13 @@ interface ServiceCardProps {
 
 export function ServiceCard({ session, onClick, className }: ServiceCardProps) {
   const meeting = session.recurring_meetings
-  const location = meeting?.location || "Sin ubicación"
+  const location = session.venue?.name || meeting?.venue?.name || meeting?.location || "Sin ubicación"
   const dateStr = extractDateOnly(session.session_date)
   const timeStr = formatTimeFromISO(session.start_time)
+  const specialType = session.special_type
+  const isSantaCena = specialType?.slug === "santa-cena" || (!specialType && Boolean(session.is_santa_cena))
+  const specialLabel = specialType?.name || (isSantaCena ? "Santa Cena" : null)
+  const specialColor = specialType?.badge_color || undefined
 
   // Formatear fecha para mostrar (ej: "21 feb")
   const formattedDate = dateStr
@@ -55,7 +59,11 @@ export function ServiceCard({ session, onClick, className }: ServiceCardProps) {
               <div className="flex items-center gap-2 min-w-0">
                 <h3 className="font-semibold text-foreground truncate">
                   {meeting?.name ?? "Sin nombre"}{" "}
-                  <span className="text-primary">{session.is_santa_cena ? "Santa Cena" : ""}</span>
+                  {specialLabel && (
+                    <span className="text-primary" style={specialColor ? { color: specialColor } : undefined}>
+                      {specialLabel}
+                    </span>
+                  )}
                 </h3>
                 {meeting?.recurrence_type === "CUSTOM" && (
                   <Badge variant="outline" className="text-[10px] shrink-0">
@@ -63,10 +71,20 @@ export function ServiceCard({ session, onClick, className }: ServiceCardProps) {
                   </Badge>
                 )}
               </div>
-              {session.is_santa_cena && (
-                <span className="flex items-center gap-1.5 text-primary" title="Santa Cena">
-                  <SignpostBig className="h-4 w-4" />
-                  <Wheat className="h-4 w-4" />
+              {specialLabel && (
+                <span
+                  className="flex items-center gap-1.5 text-primary shrink-0"
+                  style={specialColor ? { color: specialColor } : undefined}
+                  title={specialLabel}
+                >
+                  {isSantaCena ? (
+                    <>
+                      <SignpostBig className="h-4 w-4" />
+                      <Wheat className="h-4 w-4" />
+                    </>
+                  ) : (
+                    <Sparkles className="h-4 w-4" />
+                  )}
                 </span>
               )}
             </div>

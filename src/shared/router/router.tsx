@@ -8,11 +8,13 @@ import { UsersPage, ProfileSecurityPage } from '@/modules/users/pages'
 import { MembersPage, MemberDetailPage } from '@/modules/members/pages'
 import { MinistriesPage, MinistryDetailPage } from '@/modules/ministries/pages'
 import { EventsPage, EventDetailPage } from '@/modules/events/pages'
+import { CalendarPage } from '@/modules/calendar/pages'
 import { ServicesPage, SessionDetailPage } from '@/modules/services/pages'
 import { TeamsPage } from '@/modules/teams/pages'
 import { ReportsPage, WitnessSigningPage } from '@/modules/reports/pages'
 import { FilesPage } from '@/modules/files/pages'
 import { RolesPage } from '@/modules/roles/pages'
+import { SettingsPage } from '@/modules/settings/pages'
 import { MassMessagingPage } from '@/modules/mass-messaging/pages'
 import { MetaTemplatesPage, MetaTemplateDetailPage } from '@/modules/meta-templates/pages'
 import { SaraChatsPage, SaraChatDetailPage, EmptyChatSelection } from '@/modules/sara-chats/pages'
@@ -117,6 +119,14 @@ export default function AppRouter() {
           }
         />
         <Route
+          path="calendar"
+          element={
+            <ProtectedRoute requirePermission={{ resource: "calendar", action: "read" }}>
+              <CalendarPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="events"
           element={
             <ProtectedRoute requirePermission={{ resource: "events", action: "read" }}>
@@ -170,6 +180,14 @@ export default function AppRouter() {
           element={
             <ProtectedRoute requirePermission={{ resource: "roles", action: "read" }}>
               <RolesPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="settings"
+          element={
+            <ProtectedRoute requirePermission={{ resource: "settings", action: "read" }}>
+              <SettingsPage />
             </ProtectedRoute>
           }
         />

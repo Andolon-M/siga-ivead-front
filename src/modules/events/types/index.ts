@@ -51,11 +51,21 @@ export interface Member {
   cell: string
 }
 
+export interface EventVenueRef {
+  id: string | number
+  name: string
+  capacity?: number | null
+  is_virtual?: boolean
+}
+
 export interface Event {
   id: number | string
   title: string
   description: string
   location: string
+  venue_id?: string | number | null
+  venue_name?: string | null
+  venue?: EventVenueRef | null
   max_capacity?: number | null
   capacity?: number // alias de max_capacity
   status: EventStatus
@@ -87,6 +97,7 @@ export interface EventFilters {
   status?: EventStatus
   responsible_id?: string | number
   ministry_id?: string | number
+  venue_id?: string | number
   has_price?: boolean
   limit?: number
   offset?: number
@@ -107,6 +118,9 @@ export interface CreateEventRequest {
   title: string
   description: string
   location: string
+  venue_id?: string | number | null
+  venue_name?: string | null
+  venue?: EventVenueRef | null
   max_capacity?: number
   image_url?: string
   imageFile?: File | null
@@ -119,6 +133,7 @@ export interface CreateEventRequest {
   initial_session?: {
     startDate: string
     endDate: string
+    venue_id?: string | number | null
     observations?: string
     is_public?: boolean
     allowed_member_statuses?: MemberStatus[] | null
@@ -138,6 +153,9 @@ export interface UpdateEventRequest {
   title?: string
   description?: string
   location?: string
+  venue_id?: string | number | null
+  venue_name?: string | null
+  venue?: EventVenueRef | null
   max_capacity?: number
   status?: EventStatus
   image_url?: string
@@ -176,6 +194,9 @@ export interface EventSession {
   start_date?: string
   end_date?: string
   location: string
+  venue_id?: string | number | null
+  venue_name?: string | null
+  venue?: EventVenueRef | null
   capacity: number
   status?: EventStatus
   is_public?: boolean
@@ -247,11 +268,17 @@ export interface CreateSessionData {
   startDate: string
   endDate: string
   location: string
+  venue_id?: string | number | null
+  venue_name?: string | null
+  venue?: EventVenueRef | null
   capacity: number
   status?: EventStatus
   is_public?: boolean
   allowed_member_statuses?: MemberStatus[] | null
   observations?: string | null
+  linked_entry_id?: string | number | null
+  override_conflict?: boolean
+  conflict_override_reason?: string
 }
 
 export interface UpdateSessionData extends Partial<CreateSessionData> {

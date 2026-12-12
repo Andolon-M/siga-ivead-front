@@ -450,6 +450,7 @@ export function EventDetailPage() {
             eventId={event.id}
             sessions={sessions}
             loading={loadingSessions}
+            defaultVenueId={event.venue_id ?? null}
             defaultLocation={event.location}
             defaultCapacity={event.max_capacity}
             defaultIsPublic={event.is_public ?? true}

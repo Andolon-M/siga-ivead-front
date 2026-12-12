@@ -183,8 +183,17 @@ export function SessionDetailPage() {
           <div className="min-w-0">
             <h1 className="text-2xl sm:text-3xl font-bold truncate">
               {meeting?.name ?? "Sesión"}{" "}
-              {session.is_santa_cena && (
-                <span className="text-primary text-lg sm:text-2xl">• Santa Cena</span>
+              {(session.special_type || session.is_santa_cena) && (
+                <span
+                  className="text-primary text-lg sm:text-2xl"
+                  style={
+                    session.special_type?.badge_color
+                      ? { color: session.special_type.badge_color }
+                      : undefined
+                  }
+                >
+                  • {session.special_type?.name || "Santa Cena"}
+                </span>
               )}
             </h1>
             <p className="text-muted-foreground capitalize">{formattedDate}</p>

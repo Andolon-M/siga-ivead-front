@@ -27,7 +27,9 @@ interface CheckInAttendeeData {
   member?: {
     id?: string | number
     name?: string
+    last_name?: string | null
     dni?: string | null
+    dni_user?: string | null
     cell?: string | null
   } | null
 }
@@ -54,8 +56,9 @@ interface ScanFeedback {
 }
 
 export interface QRScannerProps {
-  eventId: string | number
-  sessionId: string | number
+  eventId?: string | number
+  sessionId?: string | number
+  checkInUrl?: string
   onCheckInSuccess?: () => void
 }
 
@@ -69,9 +72,19 @@ function formatCheckInTime(value?: string | null): string {
   })
 }
 
-export function QRScanner({ eventId, sessionId, onCheckInSuccess }: QRScannerProps) {
+export function QRScanner({
+  eventId,
+  sessionId,
+  checkInUrl,
+  onCheckInSuccess,
+}: QRScannerProps) {
   const rawId = useId()
   const readerElementId = `qr-reader-${rawId.replace(/:/g, "")}`
+  const targetCheckInUrl =
+    checkInUrl ||
+    (eventId !== undefined && sessionId !== undefined
+      ? API_ENDPOINTS.EVENTS.SESSION_CHECK_IN(eventId, sessionId)
+      : "")
 
   const scannerRef = useRef<Html5Qrcode | null>(null)
   const isProcessingRef = useRef(false)
@@ -106,7 +119,7 @@ export function QRScanner({ eventId, sessionId, onCheckInSuccess }: QRScannerPro
   const submitCheckIn = useCallback(
     async (rawCode: string) => {
       const qrCode = rawCode.trim()
-      if (!qrCode || isProcessingRef.current) return
+      if (!qrCode || !targetCheckInUrl || isProcessingRef.current) return
 
       isProcessingRef.current = true
       setIsValidating(true)
@@ -117,7 +130,7 @@ export function QRScanner({ eventId, sessionId, onCheckInSuccess }: QRScannerPro
 
       try {
         const response = await axiosInstance.post<ApiResponse<CheckInResponseData>>(
-          API_ENDPOINTS.EVENTS.SESSION_CHECK_IN(eventId, sessionId),
+          targetCheckInUrl,
           { qr_code: qrCode }
         )
 
@@ -152,7 +165,11 @@ export function QRScanner({ eventId, sessionId, onCheckInSuccess }: QRScannerPro
 
           setFeedback({
             type: "already_checked_in",
-            message: backendMessage || "El asistente ya registró asistencia en esta sesión",
+            message:
+              backendMessage ||
+              (checkInUrl
+                ? "El asistente ya registró asistencia en esta actividad"
+                : "El asistente ya registró asistencia en esta sesión"),
             qrCode,
             attendee: payload?.attendee ?? null,
             checkInTime: previousTime,
@@ -162,7 +179,9 @@ export function QRScanner({ eventId, sessionId, onCheckInSuccess }: QRScannerPro
             type: "error",
             message:
               backendMessage ||
-              "Código QR inválido o no se pudo registrar la asistencia en esta sesión",
+              (checkInUrl
+                ? "Código QR inválido o no se pudo registrar la asistencia en esta actividad"
+                : "Código QR inválido o no se pudo registrar la asistencia en esta sesión"),
             qrCode,
           })
         }
@@ -171,10 +190,10 @@ export function QRScanner({ eventId, sessionId, onCheckInSuccess }: QRScannerPro
         isProcessingRef.current = false
       }
     },
-    [eventId, sessionId, onCheckInSuccess, stopAndClearScanner]
+    [targetCheckInUrl, checkInUrl, onCheckInSuccess, stopAndClearScanner]
   )
 
-  // Reiniciar estado si cambia el evento o la sesión
+  // Reiniciar estado si cambia el evento, la sesión o el endpoint de check-in
   useEffect(() => {
     void stopAndClearScanner()
     setIsScanning(false)
@@ -182,7 +201,7 @@ export function QRScanner({ eventId, sessionId, onCheckInSuccess }: QRScannerPro
     setCameraError(null)
     setManualCode("")
     isProcessingRef.current = false
-  }, [eventId, sessionId, stopAndClearScanner])
+  }, [eventId, sessionId, checkInUrl, stopAndClearScanner])
 
   // Ciclo de vida de la cámara real con Html5Qrcode
   useEffect(() => {
@@ -384,13 +403,18 @@ export function QRScanner({ eventId, sessionId, onCheckInSuccess }: QRScannerPro
                     {feedback.attendee?.member?.name && (
                       <p>
                         <span className="text-muted-foreground">Nombre:</span>{" "}
-                        <span className="font-medium">{feedback.attendee.member.name}</span>
+                        <span className="font-medium">
+                          {feedback.attendee.member.name}
+                          {feedback.attendee.member.last_name
+                            ? ` ${feedback.attendee.member.last_name}`
+                            : ""}
+                        </span>
                       </p>
                     )}
-                    {feedback.attendee?.member?.dni && (
+                    {(feedback.attendee?.member?.dni || feedback.attendee?.member?.dni_user) && (
                       <p>
                         <span className="text-muted-foreground">DNI:</span>{" "}
-                        {feedback.attendee.member.dni}
+                        {feedback.attendee.member.dni || feedback.attendee.member.dni_user}
                       </p>
                     )}
                     <p>
@@ -453,7 +477,7 @@ export function QRScanner({ eventId, sessionId, onCheckInSuccess }: QRScannerPro
             id={`${readerElementId}-manual`}
             value={manualCode}
             onChange={(e) => setManualCode(e.target.value)}
-            placeholder="Ej: EVT-1-25-A1B2C3D4"
+            placeholder={checkInUrl ? "Ej: CAL-1-25-A1B2C3D4" : "Ej: EVT-1-25-A1B2C3D4"}
             disabled={isValidating}
             autoComplete="off"
             className="font-mono"

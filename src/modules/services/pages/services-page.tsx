@@ -116,7 +116,7 @@ export function ServicesPage() {
       await createSession({
         recurring_meeting_id: createdMeeting.id,
         ...times,
-        is_santa_cena: initialSession.is_santa_cena,
+        special_type_id: initialSession.special_type_id ?? null,
         notes: initialSession.notes,
       })
       await refetchMeetings()

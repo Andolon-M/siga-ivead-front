@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { toast } from "sonner"
 import { Button } from "@/shared/components/ui/button"
 import { Input } from "@/shared/components/ui/input"
@@ -20,10 +20,21 @@ import {
   SelectValue,
 } from "@/shared/components/ui/select"
 import { Switch } from "@/shared/components/ui/switch"
-import { CalendarDays } from "lucide-react"
+import { CalendarDays, MapPin } from "lucide-react"
 import { format } from "date-fns"
+import { axiosInstance } from "@/shared/api/axios.config"
+import { API_ENDPOINTS } from "@/shared/api/enpoints"
 import { getApiErrorMessage } from "../lib/session-time.utils"
-import type { CreateRecurringMeetingRequest, RecurrenceType, DayOfWeek } from "../types"
+import type {
+  CreateRecurringMeetingRequest,
+  RecurrenceType,
+  DayOfWeek,
+  SpecialServiceTypeRef,
+  VenueRef,
+} from "../types"
+
+const EXTERNAL_VENUE_VALUE = "external"
+const NONE_SPECIAL_TYPE = "none"
 
 const RECURRENCE_TYPES: { value: RecurrenceType; label: string; hint: string }[] = [
   { value: "WEEKLY", label: "Semanal", hint: "Se repite cada semana en el día elegido" },
@@ -44,7 +55,7 @@ const DAYS_OF_WEEK: { value: DayOfWeek; label: string }[] = [
 
 export interface CreateServiceInitialSession {
   session_date: string // YYYY-MM-DD
-  is_santa_cena?: boolean
+  special_type_id?: string | null
   notes?: string
 }
 
@@ -68,6 +79,7 @@ const getInitialFormState = (): CreateRecurringMeetingRequest => ({
   start_time: "10:00",
   duration_minutes: 120,
   location: "",
+  venue_id: null,
   is_active: true,
 })
 
@@ -78,26 +90,99 @@ export function CreateServiceDialog({
   defaultDate,
 }: CreateServiceDialogProps) {
   const [formData, setFormData] = useState<CreateRecurringMeetingRequest>(getInitialFormState)
+  const [venues, setVenues] = useState<VenueRef[]>([])
+  const [loadingVenues, setLoadingVenues] = useState(false)
+  const [specialTypes, setSpecialTypes] = useState<SpecialServiceTypeRef[]>([])
+  const [loadingSpecialTypes, setLoadingSpecialTypes] = useState(false)
+  const [venueSelection, setVenueSelection] = useState<string>("")
   const [sessionDate, setSessionDate] = useState<string>(
     defaultDate ? format(defaultDate, "yyyy-MM-dd") : format(new Date(), "yyyy-MM-dd")
   )
-  const [isSantaCena, setIsSantaCena] = useState(false)
+  const [specialTypeId, setSpecialTypeId] = useState<string>(NONE_SPECIAL_TYPE)
   const [sessionNotes, setSessionNotes] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+
+    let active = true
+    const loadCatalogs = async () => {
+      try {
+        setLoadingVenues(true)
+        setLoadingSpecialTypes(true)
+        const [venuesRes, specialTypesRes] = await Promise.allSettled([
+          axiosInstance.get(API_ENDPOINTS.SETTINGS.VENUES + "?only_active=true"),
+          axiosInstance.get(API_ENDPOINTS.SETTINGS.SPECIAL_SERVICE_TYPES + "?only_active=true"),
+        ])
+        if (!active) return
+
+        if (venuesRes.status === "fulfilled") {
+          const raw = venuesRes.value.data?.data ?? venuesRes.value.data
+          const list = Array.isArray(raw) ? raw : Array.isArray(raw?.venues) ? raw.venues : []
+          setVenues(list)
+        }
+        if (specialTypesRes.status === "fulfilled") {
+          const raw = specialTypesRes.value.data?.data ?? specialTypesRes.value.data
+          const list = Array.isArray(raw)
+            ? raw
+            : Array.isArray(raw?.special_service_types)
+              ? raw.special_service_types
+              : []
+          setSpecialTypes(list)
+        }
+      } catch (err) {
+        console.error("Error al cargar catálogos de servicio:", err)
+      } finally {
+        if (active) {
+          setLoadingVenues(false)
+          setLoadingSpecialTypes(false)
+        }
+      }
+    }
+
+    void loadCatalogs()
+    return () => {
+      active = false
+    }
+  }, [open])
 
   const needsDayOfWeek = formData.recurrence_type === "WEEKLY" || formData.recurrence_type === "BIWEEKLY"
   const isCustom = formData.recurrence_type === "CUSTOM"
 
+  const handleVenueChange = (value: string) => {
+    setVenueSelection(value)
+    if (value === EXTERNAL_VENUE_VALUE) {
+      const wasInternal = venueSelection !== "" && venueSelection !== EXTERNAL_VENUE_VALUE
+      setFormData((prev) => ({
+        ...prev,
+        venue_id: null,
+        location: wasInternal ? "" : prev.location,
+      }))
+    } else {
+      const selected = venues.find((v) => String(v.id) === value)
+      setFormData((prev) => ({
+        ...prev,
+        venue_id: selected ? selected.id : value,
+        location: selected ? selected.name : prev.location,
+      }))
+    }
+  }
+
   const resetForm = () => {
     setFormData(getInitialFormState())
+    setVenueSelection("")
     setSessionDate(defaultDate ? format(defaultDate, "yyyy-MM-dd") : format(new Date(), "yyyy-MM-dd"))
-    setIsSantaCena(false)
+    setSpecialTypeId(NONE_SPECIAL_TYPE)
     setSessionNotes("")
   }
 
   const handleSubmit = async () => {
     if (!formData.name.trim() || formData.name.trim().length < 3) {
       toast.error("El nombre debe tener al menos 3 caracteres")
+      return
+    }
+    if (!venueSelection) {
+      toast.error("Selecciona un espacio o una ubicación externa")
       return
     }
     if (!formData.location.trim() || formData.location.trim().length < 3) {
@@ -115,10 +200,16 @@ export function CreateServiceDialog({
 
     try {
       setIsSubmitting(true)
+      const resolvedVenueId =
+        venueSelection === EXTERNAL_VENUE_VALUE || !venueSelection
+          ? null
+          : formData.venue_id ?? venueSelection
+
       const meetingPayload: CreateRecurringMeetingRequest = {
         ...formData,
         name: formData.name.trim(),
         location: formData.location.trim(),
+        venue_id: resolvedVenueId,
         description: formData.description?.trim() || undefined,
         day_of_week: needsDayOfWeek ? formData.day_of_week : undefined,
       }
@@ -128,7 +219,7 @@ export function CreateServiceDialog({
         initialSession: isCustom
           ? {
               session_date: sessionDate,
-              is_santa_cena: isSantaCena,
+              special_type_id: specialTypeId === NONE_SPECIAL_TYPE ? null : specialTypeId,
               notes: sessionNotes.trim() || undefined,
             }
           : undefined,
@@ -278,14 +369,59 @@ export function CreateServiceDialog({
           </div>
 
           <div className="grid gap-2">
-            <Label htmlFor="location">Ubicación *</Label>
-            <Input
-              id="location"
-              placeholder="Ej: Templo Principal"
-              value={formData.location}
-              onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-              disabled={isSubmitting}
-            />
+            <Label htmlFor="service-venue">Espacio / Lugar *</Label>
+            <Select
+              value={venueSelection}
+              onValueChange={handleVenueChange}
+              disabled={loadingVenues || isSubmitting}
+            >
+              <SelectTrigger id="service-venue">
+                <SelectValue
+                  placeholder={
+                    loadingVenues
+                      ? "Cargando espacios..."
+                      : "Selecciona un espacio o ubicación externa"
+                  }
+                />
+              </SelectTrigger>
+              <SelectContent>
+                {venues.map((venue) => (
+                  <SelectItem key={String(venue.id)} value={String(venue.id)}>
+                    {venue.name}
+                    {venue.is_virtual ? " (Virtual)" : ""}
+                    {venue.capacity ? ` · Cap. ${venue.capacity}` : ""}
+                  </SelectItem>
+                ))}
+                <SelectItem value={EXTERNAL_VENUE_VALUE}>
+                  Ubicación externa (fuera de la iglesia)
+                </SelectItem>
+              </SelectContent>
+            </Select>
+
+            {venueSelection === EXTERNAL_VENUE_VALUE && (
+              <div className="grid gap-1.5 pt-1">
+                <Label htmlFor="location">Ubicación externa *</Label>
+                <Input
+                  id="location"
+                  placeholder="Ej: Finca de Retiros La Montaña"
+                  value={formData.location}
+                  onChange={(e) => setFormData({ ...formData, location: e.target.value })}
+                  disabled={isSubmitting}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Las ubicaciones externas no bloquean salones internos de la iglesia.
+                </p>
+              </div>
+            )}
+
+            {venueSelection && venueSelection !== EXTERNAL_VENUE_VALUE && (
+              <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5 text-primary shrink-0" />
+                <span>
+                  Espacio asignado: <strong className="text-foreground">{formData.location}</strong>
+                </span>
+              </p>
+            )}
           </div>
 
           {isCustom && (
@@ -297,14 +433,37 @@ export function CreateServiceDialog({
               <p className="text-xs text-muted-foreground">
                 Se creará la reunión y se agendará automáticamente en la fecha seleccionada. Si luego necesitas agregar más fechas, podrás hacerlo desde &ldquo;Apartar fechas&rdquo;.
               </p>
-              <div className="flex items-center space-x-2">
-                <Switch
-                  id="create_is_santa_cena"
-                  checked={isSantaCena}
-                  onCheckedChange={setIsSantaCena}
-                  disabled={isSubmitting}
-                />
-                <Label htmlFor="create_is_santa_cena">Es culto de Santa Cena</Label>
+              <div className="grid gap-1.5">
+                <Label htmlFor="create_special_type">Enfoque / Culto Especial</Label>
+                <Select
+                  value={specialTypeId}
+                  onValueChange={setSpecialTypeId}
+                  disabled={loadingSpecialTypes || isSubmitting}
+                >
+                  <SelectTrigger id="create_special_type">
+                    <SelectValue
+                      placeholder={
+                        loadingSpecialTypes ? "Cargando tipos..." : "Ninguno (Culto regular)"
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE_SPECIAL_TYPE}>Ninguno (Culto regular)</SelectItem>
+                    {specialTypes.map((type) => (
+                      <SelectItem key={String(type.id)} value={String(type.id)}>
+                        <span className="inline-flex items-center gap-2">
+                          {type.badge_color && (
+                            <span
+                              className="inline-block h-2.5 w-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: type.badge_color }}
+                            />
+                          )}
+                          <span>{type.name}</span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="grid gap-1.5">
                 <Label htmlFor="session_notes">Notas de la sesión (opcional)</Label>
@@ -344,6 +503,7 @@ export function CreateServiceDialog({
             disabled={
               isSubmitting ||
               !formData.name.trim() ||
+              !venueSelection ||
               !formData.location.trim() ||
               (needsDayOfWeek && !formData.day_of_week) ||
               (isCustom && !sessionDate)
