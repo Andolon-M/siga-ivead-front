@@ -8,6 +8,7 @@ import { UsersPage, ProfileSecurityPage } from '@/modules/users/pages'
 import { MembersPage, MemberDetailPage } from '@/modules/members/pages'
 import { MinistriesPage, MinistryDetailPage } from '@/modules/ministries/pages'
 import { EventsPage, EventDetailPage } from '@/modules/events/pages'
+import { CalendarPage } from '@/modules/calendar/pages'
 import { ServicesPage, SessionDetailPage } from '@/modules/services/pages'
 import { TeamsPage } from '@/modules/teams/pages'
 import { ReportsPage, WitnessSigningPage } from '@/modules/reports/pages'
@@ -114,6 +115,14 @@ export default function AppRouter() {
           element={
             <ProtectedRoute requirePermission={{ resource: "ministries", action: "read" }}>
               <MinistryDetailPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="calendar"
+          element={
+            <ProtectedRoute requirePermission={{ resource: "calendar", action: "read" }}>
+              <CalendarPage />
             </ProtectedRoute>
           }
         />

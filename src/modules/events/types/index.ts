@@ -276,6 +276,9 @@ export interface CreateSessionData {
   is_public?: boolean
   allowed_member_statuses?: MemberStatus[] | null
   observations?: string | null
+  linked_entry_id?: string | number | null
+  override_conflict?: boolean
+  conflict_override_reason?: string
 }
 
 export interface UpdateSessionData extends Partial<CreateSessionData> {

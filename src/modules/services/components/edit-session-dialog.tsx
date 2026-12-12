@@ -22,6 +22,10 @@ import {
 } from "@/shared/components/ui/select"
 import { axiosInstance } from "@/shared/api/axios.config"
 import { API_ENDPOINTS } from "@/shared/api/enpoints"
+import {
+  ConflictResolutionDialog,
+  type ConflictItem,
+} from "@/shared/components/conflict-resolution-dialog"
 import { extractDateOnly, formatTimeFromISO } from "@/shared/lib/date-utils"
 import { buildSessionIsoTimes, getApiErrorMessage } from "../lib/session-time.utils"
 import type {
@@ -68,6 +72,13 @@ export function EditSessionDialog({
   const [actualAttendance, setActualAttendance] = useState<string>("")
   const [notes, setNotes] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [pendingPayload, setPendingPayload] = useState<UpdateSessionRequest | null>(null)
+  const [conflictState, setConflictState] = useState<{
+    conflicts: ConflictItem[]
+    warnings: any[]
+    canOverride: boolean
+  } | null>(null)
+  const [conflictSubmitting, setConflictSubmitting] = useState(false)
   const hasSyncedLegacySantaCenaRef = useRef(false)
 
   useEffect(() => {
@@ -112,7 +123,14 @@ export function EditSessionDialog({
   }, [open])
 
   useEffect(() => {
+    if (!open) {
+      setConflictState(null)
+      setPendingPayload(null)
+      return
+    }
     if (session && open) {
+      setConflictState(null)
+      setPendingPayload(null)
       hasSyncedLegacySantaCenaRef.current = false
       setSessionDate(extractDateOnly(session.session_date))
       setStartTime(formatTimeFromISO(session.start_time) || "10:00")
@@ -210,6 +228,19 @@ export function EditSessionDialog({
     }
   }
 
+  const extractConflictState = (error: any) => {
+    const statusCode = error?.response?.status
+    const conflictData = error?.response?.data?.data
+    if (statusCode === 409 && Array.isArray(conflictData?.conflicts)) {
+      return {
+        conflicts: conflictData.conflicts as ConflictItem[],
+        warnings: Array.isArray(conflictData.warnings) ? conflictData.warnings : [],
+        canOverride: Boolean(conflictData.can_override),
+      }
+    }
+    return null
+  }
+
   const handleSubmit = async () => {
     if (!session) return
     if (!sessionDate || !startTime) {
@@ -217,40 +248,98 @@ export function EditSessionDialog({
       return
     }
 
+    const times = buildSessionIsoTimes(sessionDate, startTime, durationMinutes)
+    const parsedAttendance =
+      actualAttendance.trim() === "" ? undefined : parseInt(actualAttendance, 10)
+
+    const resolvedSpecialTypeId =
+      specialTypeId === NONE_VALUE ? (isSantaCena ? undefined : null) : specialTypeId
+
+    const payload: UpdateSessionRequest = {
+      ...times,
+      status,
+      venue_id: venueId === NONE_VALUE ? null : venueId,
+      special_type_id: resolvedSpecialTypeId,
+      is_santa_cena: isSantaCena,
+      actual_attendance:
+        parsedAttendance !== undefined && !Number.isNaN(parsedAttendance)
+          ? Math.max(0, parsedAttendance)
+          : undefined,
+      notes: notes.trim(),
+    }
+
     try {
       setIsSubmitting(true)
-      const times = buildSessionIsoTimes(sessionDate, startTime, durationMinutes)
-      const parsedAttendance =
-        actualAttendance.trim() === "" ? undefined : parseInt(actualAttendance, 10)
-
-      const resolvedSpecialTypeId =
-        specialTypeId === NONE_VALUE ? (isSantaCena ? undefined : null) : specialTypeId
-
-      await onSubmit(session.id, {
-        ...times,
-        status,
-        venue_id: venueId === NONE_VALUE ? null : venueId,
-        special_type_id: resolvedSpecialTypeId,
-        is_santa_cena: isSantaCena,
-        actual_attendance:
-          parsedAttendance !== undefined && !Number.isNaN(parsedAttendance)
-            ? Math.max(0, parsedAttendance)
-            : undefined,
-        notes: notes.trim(),
-      })
+      await onSubmit(session.id, payload)
 
       toast.success("Sesión actualizada exitosamente")
       onOpenChange(false)
     } catch (error) {
+      const detected = extractConflictState(error)
+      if (detected) {
+        setPendingPayload(payload)
+        setConflictState(detected)
+        return
+      }
       toast.error(getApiErrorMessage(error, "Error al actualizar la sesión"))
     } finally {
       setIsSubmitting(false)
     }
   }
 
+  const handleLinkToEntry = async (entryId: string | number) => {
+    if (!session || !pendingPayload) return
+    try {
+      setConflictSubmitting(true)
+      await onSubmit(session.id, {
+        ...pendingPayload,
+        linked_entry_id: entryId,
+      })
+      toast.success("Sesión actualizada exitosamente")
+      setConflictState(null)
+      setPendingPayload(null)
+      onOpenChange(false)
+    } catch (error) {
+      const detected = extractConflictState(error)
+      if (detected) {
+        setConflictState(detected)
+        return
+      }
+      toast.error(getApiErrorMessage(error, "Error al actualizar la sesión"))
+    } finally {
+      setConflictSubmitting(false)
+    }
+  }
+
+  const handleOverrideConfirm = async (reason: string) => {
+    if (!session || !pendingPayload) return
+    try {
+      setConflictSubmitting(true)
+      await onSubmit(session.id, {
+        ...pendingPayload,
+        override_conflict: true,
+        conflict_override_reason: reason,
+      })
+      toast.success("Sesión actualizada exitosamente")
+      setConflictState(null)
+      setPendingPayload(null)
+      onOpenChange(false)
+    } catch (error) {
+      const detected = extractConflictState(error)
+      if (detected) {
+        setConflictState(detected)
+        return
+      }
+      toast.error(getApiErrorMessage(error, "Error al actualizar la sesión"))
+    } finally {
+      setConflictSubmitting(false)
+    }
+  }
+
   if (!session) return null
 
   return (
+    <>
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
@@ -451,5 +540,21 @@ export function EditSessionDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+
+    <ConflictResolutionDialog
+      open={Boolean(conflictState)}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          setConflictState(null)
+        }
+      }}
+      conflicts={conflictState?.conflicts ?? []}
+      warnings={conflictState?.warnings ?? []}
+      canOverride={conflictState?.canOverride ?? false}
+      submitting={conflictSubmitting}
+      onLinkToEntry={handleLinkToEntry}
+      onOverrideConfirm={handleOverrideConfirm}
+    />
+    </>
   )
 }

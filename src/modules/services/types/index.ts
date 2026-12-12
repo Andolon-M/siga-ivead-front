@@ -183,6 +183,9 @@ export interface CreateSessionRequest {
   end_time: string
   is_santa_cena?: boolean
   notes?: string
+  linked_entry_id?: string | number | null
+  override_conflict?: boolean
+  conflict_override_reason?: string
 }
 
 export interface UpdateSessionRequest {
@@ -196,6 +199,9 @@ export interface UpdateSessionRequest {
   is_santa_cena?: boolean
   actual_attendance?: number | null
   notes?: string
+  linked_entry_id?: string | number | null
+  override_conflict?: boolean
+  conflict_override_reason?: string
 }
 
 export interface CreateAssignmentRequest {

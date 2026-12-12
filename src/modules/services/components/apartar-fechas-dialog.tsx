@@ -21,6 +21,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select"
+import {
+  ConflictResolutionDialog,
+  type ConflictItem,
+} from "@/shared/components/conflict-resolution-dialog"
 import { buildSessionIsoTimes, getApiErrorMessage } from "../lib/session-time.utils"
 import type {
   RecurringMeeting,
@@ -84,6 +88,13 @@ export function ApartarFechasDialog({
   const [notes, setNotes] = useState("")
 
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [conflictState, setConflictState] = useState<{
+    conflicts: ConflictItem[]
+    warnings: ConflictItem[]
+    canOverride: boolean
+  } | null>(null)
+  const [pendingPayload, setPendingPayload] = useState<CreateSessionRequest | null>(null)
+  const [conflictSubmitting, setConflictSubmitting] = useState(false)
 
   const activeMeetings = meetings.filter((m) => m.is_active)
   const selectedMeeting = activeMeetings.find((m) => m.id === recurringMeetingId)
@@ -91,13 +102,16 @@ export function ApartarFechasDialog({
 
   // Sincronizar meeting por defecto cuando se abre el modal
   useEffect(() => {
-    if (open) {
-      if (defaultMeetingId) {
-        setRecurringMeetingId(defaultMeetingId)
-      }
-      if (defaultDate) {
-        setSessionDate(format(defaultDate, "yyyy-MM-dd"))
-      }
+    if (!open) {
+      setConflictState(null)
+      setPendingPayload(null)
+      return
+    }
+    if (defaultMeetingId) {
+      setRecurringMeetingId(defaultMeetingId)
+    }
+    if (defaultDate) {
+      setSessionDate(format(defaultDate, "yyyy-MM-dd"))
     }
   }, [open, defaultMeetingId, defaultDate])
 
@@ -113,8 +127,44 @@ export function ApartarFechasDialog({
 
   const effectiveMode: ScheduleMode = isCustomMeeting ? "single" : mode
 
+  const extractConflictState = (error: unknown) => {
+    const err = error as {
+      response?: {
+        status?: number
+        data?: {
+          data?: {
+            conflicts?: ConflictItem[]
+            warnings?: ConflictItem[]
+            can_override?: boolean
+          }
+        }
+      }
+    }
+    const statusCode = err?.response?.status
+    const conflictData = err?.response?.data?.data
+    if (statusCode === 409 && Array.isArray(conflictData?.conflicts)) {
+      return {
+        conflicts: conflictData.conflicts,
+        warnings: Array.isArray(conflictData.warnings) ? conflictData.warnings : [],
+        canOverride: Boolean(conflictData.can_override),
+      }
+    }
+    return null
+  }
+
+  const resetAndClose = () => {
+    setConflictState(null)
+    setPendingPayload(null)
+    onOpenChange(false)
+    setRecurringMeetingId("")
+    setNotes("")
+    setIsSantaCena(false)
+  }
+
   const handleSubmit = async () => {
     if (!recurringMeetingId) return
+
+    let singlePayload: CreateSessionRequest | null = null
 
     try {
       setIsSubmitting(true)
@@ -124,12 +174,13 @@ export function ApartarFechasDialog({
           return
         }
         const times = buildSessionIsoTimes(sessionDate, startTime, durationMinutes)
-        await onCreateSession({
+        singlePayload = {
           recurring_meeting_id: recurringMeetingId,
           ...times,
           is_santa_cena: isSantaCena,
           notes: notes.trim() || undefined,
-        })
+        }
+        await onCreateSession(singlePayload)
         toast.success(`Sesión agendada para ${selectedMeeting?.name ?? "el servicio"}`)
       } else {
         const result = await onGenerateSessions({
@@ -148,11 +199,16 @@ export function ApartarFechasDialog({
         }
       }
 
-      onOpenChange(false)
-      setRecurringMeetingId("")
-      setNotes("")
-      setIsSantaCena(false)
+      resetAndClose()
     } catch (error) {
+      if (effectiveMode === "single" && singlePayload) {
+        const detected = extractConflictState(error)
+        if (detected) {
+          setPendingPayload(singlePayload)
+          setConflictState(detected)
+          return
+        }
+      }
       toast.error(
         getApiErrorMessage(
           error,
@@ -166,10 +222,56 @@ export function ApartarFechasDialog({
     }
   }
 
+  const handleLinkToEntry = async (entryId: string | number) => {
+    if (!pendingPayload) return
+    try {
+      setConflictSubmitting(true)
+      await onCreateSession({
+        ...pendingPayload,
+        linked_entry_id: entryId,
+      })
+      toast.success(`Sesión agendada y vinculada para ${selectedMeeting?.name ?? "el servicio"}`)
+      resetAndClose()
+    } catch (error) {
+      const detected = extractConflictState(error)
+      if (detected) {
+        setConflictState(detected)
+        return
+      }
+      toast.error(getApiErrorMessage(error, "Error al agendar la sesión"))
+    } finally {
+      setConflictSubmitting(false)
+    }
+  }
+
+  const handleOverrideConfirm = async (reason: string) => {
+    if (!pendingPayload) return
+    try {
+      setConflictSubmitting(true)
+      await onCreateSession({
+        ...pendingPayload,
+        override_conflict: true,
+        conflict_override_reason: reason,
+      })
+      toast.success(`Sesión agendada para ${selectedMeeting?.name ?? "el servicio"}`)
+      resetAndClose()
+    } catch (error) {
+      const detected = extractConflictState(error)
+      if (detected) {
+        setConflictState(detected)
+        return
+      }
+      toast.error(getApiErrorMessage(error, "Error al agendar la sesión"))
+    } finally {
+      setConflictSubmitting(false)
+    }
+  }
+
   const monthLabel = MONTHS.find((m) => m.value === month)?.label ?? ""
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>Apartar fechas</DialogTitle>
@@ -386,5 +488,21 @@ export function ApartarFechasDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+
+      <ConflictResolutionDialog
+        open={Boolean(conflictState)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setConflictState(null)
+          }
+        }}
+        conflicts={conflictState?.conflicts ?? []}
+        warnings={conflictState?.warnings ?? []}
+        canOverride={conflictState?.canOverride ?? false}
+        submitting={conflictSubmitting}
+        onLinkToEntry={handleLinkToEntry}
+        onOverrideConfirm={handleOverrideConfirm}
+      />
+    </>
   )
 }

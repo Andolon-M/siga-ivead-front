@@ -124,6 +124,19 @@ export const eventSessionsService = {
       payload.allowed_member_statuses = data.allowed_member_statuses
     }
 
+    if (data.linked_entry_id !== undefined) {
+      payload.linked_entry_id =
+        data.linked_entry_id !== null && String(data.linked_entry_id).trim() !== ""
+          ? String(data.linked_entry_id)
+          : null
+    }
+    if (data.override_conflict !== undefined) {
+      payload.override_conflict = Boolean(data.override_conflict)
+    }
+    if (data.conflict_override_reason !== undefined) {
+      payload.conflict_override_reason = data.conflict_override_reason.trim()
+    }
+
     const response = await axiosInstance.post<ApiResponse<any>>(
       API_ENDPOINTS.EVENTS.SESSIONS(eventId),
       payload
@@ -179,6 +192,19 @@ export const eventSessionsService = {
         : (Array.isArray(data.allowed_member_statuses) ? data.allowed_member_statuses : null)
     } else if (data.allowed_member_statuses !== undefined) {
       payload.allowed_member_statuses = data.allowed_member_statuses
+    }
+
+    if (data.linked_entry_id !== undefined) {
+      payload.linked_entry_id =
+        data.linked_entry_id !== null && String(data.linked_entry_id).trim() !== ""
+          ? String(data.linked_entry_id)
+          : null
+    }
+    if (data.override_conflict !== undefined) {
+      payload.override_conflict = Boolean(data.override_conflict)
+    }
+    if (data.conflict_override_reason !== undefined) {
+      payload.conflict_override_reason = data.conflict_override_reason.trim()
     }
 
     const response = await axiosInstance.put<ApiResponse<any>>(

@@ -175,6 +175,13 @@ axiosInstance.interceptors.response.use(
         case 404:
           toast.error(message || "Recurso no encontrado", { duration: 3000 })
           break
+        case 409: {
+          const responsePayload = data as { data?: { conflicts?: unknown } } | undefined
+          if (!Array.isArray(responsePayload?.data?.conflicts)) {
+            toast.error(message, { duration: 4000 })
+          }
+          break
+        }
         case 422:
           toast.error(message || "Error de validación", { duration: 4000 })
           break

@@ -4,6 +4,7 @@ import {
   Church,
   Calendar,
   CalendarDays,
+  CalendarRange,
   FileText,
   DollarSign,
   LayoutDashboard,
@@ -68,6 +69,12 @@ export const adminSidebarConfig: ModuleSidebarConfig = {
           href: "/admin/ministries",
           icon: Church,
           permission: { resource: "ministries", action: "read" },
+        },
+        {
+          title: "Calendario",
+          href: "/admin/calendar",
+          icon: CalendarRange,
+          permission: { resource: "calendar", action: "read" },
         },
         {
           title: "Cultos",

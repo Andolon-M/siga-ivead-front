@@ -23,6 +23,10 @@ import { Checkbox } from "@/shared/components/ui/checkbox"
 import { Globe, Loader2, Lock, MapPin } from "lucide-react"
 import { axiosInstance } from "@/shared/api/axios.config"
 import { API_ENDPOINTS } from "@/shared/api/enpoints"
+import {
+  ConflictResolutionDialog,
+  type ConflictItem,
+} from "@/shared/components/conflict-resolution-dialog"
 import type { CreateSessionData, EventSession, EventVenueRef, MemberStatus } from "../types"
 import { MEMBER_STATUS_LABELS } from "../types"
 
@@ -99,6 +103,13 @@ export function SessionFormDialog({
   const [allowedMemberStatuses, setAllowedMemberStatuses] = useState<MemberStatus[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
+  const [pendingPayload, setPendingPayload] = useState<CreateSessionData | null>(null)
+  const [conflictState, setConflictState] = useState<{
+    conflicts: ConflictItem[]
+    warnings: any[]
+    canOverride: boolean
+  } | null>(null)
+  const [conflictSubmitting, setConflictSubmitting] = useState(false)
 
   useEffect(() => {
     if (!open) return
@@ -126,10 +137,16 @@ export function SessionFormDialog({
   }, [open])
 
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      setConflictState(null)
+      setPendingPayload(null)
+      return
+    }
 
     setErrors({})
     setVenueTouched(false)
+    setConflictState(null)
+    setPendingPayload(null)
 
     if (session) {
       const existingVenueId =
@@ -296,37 +313,100 @@ export function SessionFormDialog({
     return Object.keys(nextErrors).length === 0
   }
 
+  const extractConflictState = (err: any) => {
+    const status = err?.response?.status
+    const conflictData = err?.response?.data?.data
+    if (status === 409 && Array.isArray(conflictData?.conflicts)) {
+      return {
+        conflicts: conflictData.conflicts as ConflictItem[],
+        warnings: Array.isArray(conflictData.warnings) ? conflictData.warnings : [],
+        canOverride: Boolean(conflictData.can_override),
+      }
+    }
+    return null
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!validate()) return
 
+    const payload: CreateSessionData = {
+      title: title.trim(),
+      startDate: dateTimeLocalToIso(startDate),
+      endDate: dateTimeLocalToIso(endDate),
+      location: location.trim(),
+      venue_id:
+        venueSelection === EXTERNAL_VENUE_VALUE || !venueSelection
+          ? null
+          : venueId ?? venueSelection,
+      capacity: capacity.trim() !== "" ? Number(capacity) : 0,
+      observations: observations.trim() || null,
+      is_public: isPublic,
+      allowed_member_statuses: isPublic ? null : allowedMemberStatuses,
+    }
+
     try {
       setSubmitting(true)
-      const payload: CreateSessionData = {
-        title: title.trim(),
-        startDate: dateTimeLocalToIso(startDate),
-        endDate: dateTimeLocalToIso(endDate),
-        location: location.trim(),
-        venue_id:
-          venueSelection === EXTERNAL_VENUE_VALUE || !venueSelection
-            ? null
-            : venueId ?? venueSelection,
-        capacity: capacity.trim() !== "" ? Number(capacity) : 0,
-        observations: observations.trim() || null,
-        is_public: isPublic,
-        allowed_member_statuses: isPublic ? null : allowedMemberStatuses,
-      }
-
       await onSubmit(payload)
       onOpenChange(false)
-    } catch {
-      // El error ya es notificado por el hook llamador
+    } catch (err) {
+      const detected = extractConflictState(err)
+      if (detected) {
+        setPendingPayload(payload)
+        setConflictState(detected)
+        return
+      }
+      // Otros errores ya son notificados por el hook llamador
     } finally {
       setSubmitting(false)
     }
   }
 
+  const handleLinkToEntry = async (entryId: string | number) => {
+    if (!pendingPayload) return
+    try {
+      setConflictSubmitting(true)
+      await onSubmit({
+        ...pendingPayload,
+        linked_entry_id: entryId,
+      })
+      setConflictState(null)
+      setPendingPayload(null)
+      onOpenChange(false)
+    } catch (err) {
+      const detected = extractConflictState(err)
+      if (detected) {
+        setConflictState(detected)
+      }
+    } finally {
+      setConflictSubmitting(false)
+    }
+  }
+
+  const handleOverrideConfirm = async (reason: string) => {
+    if (!pendingPayload) return
+    try {
+      setConflictSubmitting(true)
+      await onSubmit({
+        ...pendingPayload,
+        override_conflict: true,
+        conflict_override_reason: reason,
+      })
+      setConflictState(null)
+      setPendingPayload(null)
+      onOpenChange(false)
+    } catch (err) {
+      const detected = extractConflictState(err)
+      if (detected) {
+        setConflictState(detected)
+      }
+    } finally {
+      setConflictSubmitting(false)
+    }
+  }
+
   return (
+    <>
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[520px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
@@ -605,5 +685,21 @@ export function SessionFormDialog({
         </form>
       </DialogContent>
     </Dialog>
+
+    <ConflictResolutionDialog
+      open={Boolean(conflictState)}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          setConflictState(null)
+        }
+      }}
+      conflicts={conflictState?.conflicts ?? []}
+      warnings={conflictState?.warnings ?? []}
+      canOverride={conflictState?.canOverride ?? false}
+      submitting={conflictSubmitting}
+      onLinkToEntry={handleLinkToEntry}
+      onOverrideConfirm={handleOverrideConfirm}
+    />
+    </>
   )
 }

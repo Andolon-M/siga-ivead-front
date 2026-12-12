@@ -168,6 +168,15 @@ export const API_ENDPOINTS = {
     API_TOKEN_ROTATE: (id: string | number) => `/settings/api-tokens/${id}/rotate`,
   },
 
+  // Calendar (Etapa 1: Matriz de Calendario Organizacional)
+  CALENDAR: {
+    PUBLIC_FEATURED: "/calendar/public-featured",
+    ENTRIES: "/calendar/entries",
+    ENTRY_DETAIL: (id: string | number) => `/calendar/entries/${id}`,
+    CHECK_CONFLICTS: "/calendar/check-conflicts",
+    LINK_ENTRY: (id: string | number) => `/calendar/entries/${id}/link`,
+  },
+
   // Meetings (Servicios / Reuniones Recurrentes)
   MEETINGS: {
     RECURRING: {

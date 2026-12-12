@@ -193,6 +193,15 @@ export const meetingsService = {
       ...(data.special_image_url !== undefined
         ? { special_image_url: normalizeNullableText(data.special_image_url) }
         : {}),
+      ...(data.linked_entry_id !== undefined
+        ? { linked_entry_id: normalizeNullableId(data.linked_entry_id) }
+        : {}),
+      ...(data.override_conflict !== undefined
+        ? { override_conflict: Boolean(data.override_conflict) }
+        : {}),
+      ...(data.conflict_override_reason !== undefined
+        ? { conflict_override_reason: normalizeNullableText(data.conflict_override_reason) ?? undefined }
+        : {}),
     }
     const response = await axiosInstance.post<ApiResponse<MeetingSession>>(
       API_ENDPOINTS.MEETINGS.SESSIONS.CREATE,
@@ -210,6 +219,15 @@ export const meetingsService = {
         : {}),
       ...(data.special_image_url !== undefined
         ? { special_image_url: normalizeNullableText(data.special_image_url) }
+        : {}),
+      ...(data.linked_entry_id !== undefined
+        ? { linked_entry_id: normalizeNullableId(data.linked_entry_id) }
+        : {}),
+      ...(data.override_conflict !== undefined
+        ? { override_conflict: Boolean(data.override_conflict) }
+        : {}),
+      ...(data.conflict_override_reason !== undefined
+        ? { conflict_override_reason: normalizeNullableText(data.conflict_override_reason) ?? undefined }
         : {}),
     }
     const response = await axiosInstance.put<ApiResponse<MeetingSession>>(

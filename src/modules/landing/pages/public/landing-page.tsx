@@ -1,5 +1,6 @@
 import { Navigation } from "@/modules/landing/components/navigation"
 import { HeroSection } from "@/modules/landing/components/sections/hero-section"
+import { UpcomingHighlightsSection } from "@/modules/landing/components/sections/upcoming-highlights-section"
 import { MeetingsSection } from "@/modules/landing/components/sections/meetings-section"
 import { ContentSection } from "@/modules/landing/components/sections/content-section"
 import { AboutSection } from "@/modules/landing/components/sections/about-section"
@@ -12,6 +13,7 @@ export function LandingPage() {
     <main className="min-h-screen">
       <Navigation />
       <HeroSection />
+      <UpcomingHighlightsSection />
       <MeetingsSection />
       <ContentSection />
       <AboutSection />
