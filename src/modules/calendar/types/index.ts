@@ -35,6 +35,33 @@ export type CalendarAttendanceStatus =
   | "AUSENTE"
   | "EXCUSADO"
 
+export type ReminderStatus =
+  | "PENDIENTE"
+  | "PROCESANDO"
+  | "ENVIADO"
+  | "FALLIDO"
+  | "CANCELADO"
+
+export interface CalendarReminderItem {
+  id: string
+  entry_id: string
+  offset_minutes: number
+  notification_key: string
+  status: ReminderStatus
+  locked_at: string | null
+  sent_at: string | null
+  attempts: number
+  last_error: string | null
+  _count?: {
+    logs: number
+  }
+}
+
+export interface ReminderConfigInput {
+  offset_minutes: number
+  notification_key: string
+}
+
 export interface CalendarAudienceRule {
   id?: string
   entry_id?: string
@@ -131,6 +158,7 @@ export interface CreateInternalMeetingRequest {
     target_type: CalendarAudienceTargetType
     target_value: string
   }>
+  reminders?: ReminderConfigInput[]
   linked_entry_id?: string | number | null
   override_conflict?: boolean
   conflict_override_reason?: string | null
@@ -215,6 +243,7 @@ export interface CalendarEntry {
   override_user?: CalendarUserRef | null
   creator?: CalendarUserRef | null
   audience_rules?: CalendarAudienceRule[]
+  reminders?: CalendarReminderItem[]
   _count?: {
     attendances: number
   }
@@ -363,4 +392,12 @@ export const ATTENDANCE_STATUS_LABELS: Record<CalendarAttendanceStatus, string> 
   ASISTIO: "Asistió",
   AUSENTE: "Ausente",
   EXCUSADO: "Excusado",
+}
+
+export const REMINDER_STATUS_LABELS: Record<ReminderStatus, string> = {
+  PENDIENTE: "Pendiente",
+  PROCESANDO: "Procesando",
+  ENVIADO: "Enviado",
+  FALLIDO: "Fallido",
+  CANCELADO: "Cancelado",
 }

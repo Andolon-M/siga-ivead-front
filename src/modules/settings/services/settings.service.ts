@@ -1,18 +1,27 @@
+import axios from "axios"
 import { axiosInstance } from "@/shared/api/axios.config"
 import { API_ENDPOINTS } from "@/shared/api/enpoints"
 import type {
   ApiServiceToken,
+  AvailableMetaTemplate,
   CreateApiTokenRequest,
   CreatedApiServiceToken,
   CreateMinistryRoleRequest,
+  CreateNotificationTemplateRequest,
   CreateSpecialServiceTypeRequest,
   CreateVenueRequest,
   DeleteMinistryRoleResponse,
   MinistryRoleItem,
+  NotificationTemplateMapping,
+  ReminderLogItem,
+  ReminderLogsFilters,
+  ReminderLogsResponse,
+  RunRemindersNowResponse,
   SettingsApiResponse,
   SettingsMemberStatus,
   SpecialServiceType,
   UpdateMinistryRoleRequest,
+  UpdateNotificationTemplateRequest,
   UpdateSpecialServiceTypeRequest,
   UpdateVenueRequest,
   Venue,
@@ -39,6 +48,56 @@ function normalizeSpecialServiceType(raw: SpecialServiceType): SpecialServiceTyp
     ...raw,
     id: String(raw.id),
     default_audience_statuses: normalizeAudienceStatuses(raw.default_audience_statuses),
+  }
+}
+
+function normalizeNotificationTemplate(
+  raw: NotificationTemplateMapping
+): NotificationTemplateMapping {
+  return {
+    ...raw,
+    id: String(raw.id),
+    language: raw.language || "es_CO",
+    default_offset_minutes:
+      raw.default_offset_minutes !== null && raw.default_offset_minutes !== undefined
+        ? Number(raw.default_offset_minutes)
+        : null,
+    variable_mapping:
+      raw.variable_mapping && typeof raw.variable_mapping === "object"
+        ? raw.variable_mapping
+        : null,
+    test_recipients: Array.isArray(raw.test_recipients)
+      ? raw.test_recipients.map((item) => String(item))
+      : null,
+  }
+}
+
+function normalizeReminderLog(raw: ReminderLogItem): ReminderLogItem {
+  return {
+    ...raw,
+    id: String(raw.id),
+    reminder_id: String(raw.reminder_id),
+    member_id: String(raw.member_id),
+    reminder: raw.reminder
+      ? {
+          ...raw.reminder,
+          id: String(raw.reminder.id),
+          entry_id: String(raw.reminder.entry_id),
+          offset_minutes: Number(raw.reminder.offset_minutes ?? 0),
+          entry: raw.reminder.entry
+            ? {
+                ...raw.reminder.entry,
+                id: String(raw.reminder.entry.id),
+              }
+            : null,
+        }
+      : null,
+    member: raw.member
+      ? {
+          ...raw.member,
+          id: String(raw.member.id),
+        }
+      : null,
   }
 }
 
@@ -424,5 +483,172 @@ export const settingsService = {
       API_ENDPOINTS.SETTINGS.API_TOKEN_ROTATE(id)
     )
     return response.data.data
+  },
+
+  // ==================== PLANTILLAS Y RECORDATORIOS WHATSAPP ====================
+
+  async getNotificationTemplates(isActive?: boolean): Promise<NotificationTemplateMapping[]> {
+    const response = await axiosInstance.get<SettingsApiResponse<NotificationTemplateMapping[]>>(
+      API_ENDPOINTS.SETTINGS.NOTIFICATION_TEMPLATES,
+      {
+        params: isActive !== undefined ? { is_active: isActive } : undefined,
+      }
+    )
+    const list = response.data?.data
+    return Array.isArray(list) ? list.map(normalizeNotificationTemplate) : []
+  },
+
+  async createNotificationTemplate(
+    data: CreateNotificationTemplateRequest
+  ): Promise<NotificationTemplateMapping> {
+    const payload: CreateNotificationTemplateRequest = {
+      notification_key: data.notification_key.trim().toUpperCase(),
+      display_name: data.display_name.trim(),
+      description:
+        data.description !== undefined && data.description !== null && data.description.trim() !== ""
+          ? data.description.trim()
+          : null,
+      meta_template_name: data.meta_template_name.trim(),
+      language: data.language?.trim() || "es_CO",
+      variable_mapping: data.variable_mapping ?? null,
+      default_offset_minutes: data.default_offset_minutes ?? null,
+      is_active: data.is_active ?? true,
+      is_test_mode: data.is_test_mode ?? false,
+      test_recipients: data.is_test_mode ? (data.test_recipients ?? []) : (data.test_recipients ?? null),
+    }
+
+    const response = await axiosInstance.post<SettingsApiResponse<NotificationTemplateMapping>>(
+      API_ENDPOINTS.SETTINGS.NOTIFICATION_TEMPLATES,
+      payload
+    )
+    return normalizeNotificationTemplate(response.data.data)
+  },
+
+  async updateNotificationTemplate(
+    id: string | number,
+    data: UpdateNotificationTemplateRequest
+  ): Promise<NotificationTemplateMapping> {
+    const payload: UpdateNotificationTemplateRequest = {}
+
+    if (data.display_name !== undefined) payload.display_name = data.display_name.trim()
+    if (data.description !== undefined) {
+      payload.description =
+        data.description !== null && data.description.trim() !== ""
+          ? data.description.trim()
+          : null
+    }
+    if (data.meta_template_name !== undefined) {
+      payload.meta_template_name = data.meta_template_name.trim()
+    }
+    if (data.language !== undefined) {
+      payload.language = data.language.trim() || "es_CO"
+    }
+    if (data.variable_mapping !== undefined) {
+      payload.variable_mapping = data.variable_mapping
+    }
+    if (data.default_offset_minutes !== undefined) {
+      payload.default_offset_minutes = data.default_offset_minutes
+    }
+    if (data.is_active !== undefined) {
+      payload.is_active = Boolean(data.is_active)
+    }
+    if (data.is_test_mode !== undefined) {
+      payload.is_test_mode = Boolean(data.is_test_mode)
+    }
+    if (data.test_recipients !== undefined) {
+      payload.test_recipients = data.test_recipients
+    }
+
+    const response = await axiosInstance.put<SettingsApiResponse<NotificationTemplateMapping>>(
+      API_ENDPOINTS.SETTINGS.NOTIFICATION_TEMPLATE_DETAIL(id),
+      payload
+    )
+    return normalizeNotificationTemplate(response.data.data)
+  },
+
+  async deleteNotificationTemplate(id: string | number): Promise<void> {
+    await axiosInstance.delete(API_ENDPOINTS.SETTINGS.NOTIFICATION_TEMPLATE_DETAIL(id))
+  },
+
+  async getReminderLogs(filters?: ReminderLogsFilters): Promise<ReminderLogsResponse> {
+    const params: Record<string, string | number> = {}
+    if (filters?.page !== undefined) params.page = filters.page
+    if (filters?.limit !== undefined) params.limit = filters.limit
+    if (filters?.status) params.status = filters.status
+    if (filters?.notification_key) params.notification_key = filters.notification_key
+    if (filters?.entry_id !== undefined && filters.entry_id !== "") {
+      params.entry_id = String(filters.entry_id)
+    }
+    if (filters?.from) params.from = filters.from
+    if (filters?.to) params.to = filters.to
+
+    const response = await axiosInstance.get<SettingsApiResponse<ReminderLogsResponse>>(
+      API_ENDPOINTS.SETTINGS.REMINDER_LOGS,
+      { params }
+    )
+    const data = response.data?.data
+    return {
+      logs: Array.isArray(data?.logs) ? data.logs.map(normalizeReminderLog) : [],
+      pagination: {
+        total: Number(data?.pagination?.total ?? 0),
+        page: Number(data?.pagination?.page ?? 1),
+        limit: Number(data?.pagination?.limit ?? 20),
+        totalPages: Number(data?.pagination?.totalPages ?? 1),
+      },
+      summary: {
+        total: Number(data?.summary?.total ?? 0),
+        sent: Number(data?.summary?.sent ?? 0),
+        failed: Number(data?.summary?.failed ?? 0),
+      },
+    }
+  },
+
+  async triggerRemindersNow(): Promise<RunRemindersNowResponse> {
+    const response = await axiosInstance.post<SettingsApiResponse<RunRemindersNowResponse>>(
+      API_ENDPOINTS.CALENDAR.RUN_REMINDERS_NOW,
+      {},
+      { headers: { "X-Silent": "true" } }
+    )
+    const data = response.data?.data
+    return {
+      recoveredLocks: Number(data?.recoveredLocks ?? 0),
+      candidates: Number(data?.candidates ?? 0),
+      claimed: Number(data?.claimed ?? 0),
+      sentReminders: Number(data?.sentReminders ?? 0),
+      failedReminders: Number(data?.failedReminders ?? 0),
+      messagesSent: Number(data?.messagesSent ?? 0),
+      messagesFailed: Number(data?.messagesFailed ?? 0),
+    }
+  },
+
+  async getAvailableMetaTemplates(): Promise<AvailableMetaTemplate[]> {
+    try {
+      const token = localStorage.getItem("token")
+      const response = await axios.get<
+        SettingsApiResponse<{ templates?: AvailableMetaTemplate[] } | AvailableMetaTemplate[]>
+      >(`${import.meta.env.VITE_API_BASE_URL}${API_ENDPOINTS.META_TEMPLATES.LIST}`, {
+        withCredentials: true,
+        timeout: 8000,
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      })
+      const rawData = response.data?.data
+      const templates = Array.isArray(rawData)
+        ? rawData
+        : Array.isArray(rawData?.templates)
+          ? rawData.templates
+          : []
+
+      return templates
+        .filter((tpl) => !tpl.status || tpl.status === "APPROVED")
+        .map((tpl) => ({
+          id: String(tpl.id ?? tpl.name),
+          name: String(tpl.name),
+          language: String(tpl.language || "es_CO"),
+          category: tpl.category,
+          status: tpl.status,
+        }))
+    } catch {
+      return []
+    }
   },
 }

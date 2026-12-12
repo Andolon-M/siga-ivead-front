@@ -13,6 +13,7 @@ import type {
   CalendarEntriesFilters,
   CalendarEntry,
   CalendarMetaResponse,
+  CalendarReminderItem,
   CheckConflictsRequest,
   CheckConflictsResponse,
   CreateInternalMeetingRequest,
@@ -48,6 +49,21 @@ function normalizeAttendanceSummary(
     ASISTIO: Number(raw?.ASISTIO ?? 0),
     AUSENTE: Number(raw?.AUSENTE ?? 0),
     EXCUSADO: Number(raw?.EXCUSADO ?? 0),
+  }
+}
+
+function normalizeCalendarReminder(raw: CalendarReminderItem): CalendarReminderItem {
+  return {
+    ...raw,
+    id: String(raw.id),
+    entry_id: String(raw.entry_id),
+    offset_minutes: Number(raw.offset_minutes ?? 0),
+    attempts: Number(raw.attempts ?? 0),
+    _count: raw._count
+      ? {
+          logs: Number(raw._count.logs ?? 0),
+        }
+      : undefined,
   }
 }
 
@@ -114,6 +130,9 @@ function normalizeCalendarEntry(raw: CalendarEntry): CalendarEntry {
           target_value: String(rule.target_value),
         }))
       : [],
+    reminders: Array.isArray(raw.reminders)
+      ? raw.reminders.map(normalizeCalendarReminder)
+      : undefined,
     _count: raw._count
       ? {
           attendances: Number(raw._count.attendances ?? 0),
@@ -148,6 +167,14 @@ export const calendarService = {
       API_ENDPOINTS.CALENDAR.ENTRY_DETAIL(id)
     )
     return normalizeCalendarEntry(response.data.data)
+  },
+
+  async getEntryReminders(id: string | number): Promise<CalendarReminderItem[]> {
+    const response = await axiosInstance.get<CalendarApiResponse<CalendarReminderItem[]>>(
+      API_ENDPOINTS.CALENDAR.ENTRY_REMINDERS(id)
+    )
+    const list = response.data?.data
+    return Array.isArray(list) ? list.map(normalizeCalendarReminder) : []
   },
 
   async checkConflicts(payload: CheckConflictsRequest): Promise<CheckConflictsResponse> {

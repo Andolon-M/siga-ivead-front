@@ -1,6 +1,7 @@
 import { useState, useCallback } from "react"
 import { useSearchParams } from "react-router-dom"
 import {
+  Bell,
   Building2,
   Eye,
   KeyRound,
@@ -20,14 +21,21 @@ import { VenuesTab } from "../components/venues-tab"
 import { SpecialServiceTypesTab } from "../components/special-service-types-tab"
 import { MinistryRolesTab } from "../components/ministry-roles-tab"
 import { ApiTokensTab } from "../components/api-tokens-tab"
+import { NotificationTemplatesTab } from "../components/notification-templates-tab"
 
-type SettingsTabKey = "venues" | "special-services" | "ministry-roles" | "api-tokens"
+type SettingsTabKey =
+  | "venues"
+  | "special-services"
+  | "ministry-roles"
+  | "api-tokens"
+  | "notifications"
 
 const VALID_TABS = new Set<SettingsTabKey>([
   "venues",
   "special-services",
   "ministry-roles",
   "api-tokens",
+  "notifications",
 ])
 
 export function SettingsPage() {
@@ -42,6 +50,7 @@ export function SettingsPage() {
   const [specialTypesCount, setSpecialTypesCount] = useState<number | null>(null)
   const [ministryRolesCount, setMinistryRolesCount] = useState<number | null>(null)
   const [activeTokensCount, setActiveTokensCount] = useState<number | null>(null)
+  const [notificationTemplatesCount, setNotificationTemplatesCount] = useState<number | null>(null)
 
   const handleTabChange = useCallback(
     (nextTab: string) => {
@@ -62,7 +71,7 @@ export function SettingsPage() {
             Configuración del Sistema
           </h1>
           <p className="text-muted-foreground mt-1">
-            Administra los espacios, tipos de cultos especiales, roles de ministerios y credenciales de integración.
+            Administra los espacios, tipos de cultos especiales, roles de ministerios, plantillas de recordatorios y credenciales de integración.
           </p>
         </div>
 
@@ -79,7 +88,7 @@ export function SettingsPage() {
 
       {/* Pestañas del Centro de Configuración */}
       <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">
-        <TabsList className="grid grid-cols-2 lg:grid-cols-4 w-full h-auto p-1 bg-muted rounded-xl gap-1">
+        <TabsList className="grid grid-cols-2 lg:grid-cols-5 w-full h-auto p-1 bg-muted rounded-xl gap-1">
           <TabsTrigger value="venues" className="py-2.5 gap-2 text-xs sm:text-sm">
             <Building2 className="h-4 w-4 shrink-0" />
             <span className="truncate">Espacios</span>
@@ -119,6 +128,16 @@ export function SettingsPage() {
               </Badge>
             )}
           </TabsTrigger>
+
+          <TabsTrigger value="notifications" className="py-2.5 gap-2 text-xs sm:text-sm">
+            <Bell className="h-4 w-4 shrink-0" />
+            <span className="truncate">Plantillas y Recordatorios</span>
+            {notificationTemplatesCount !== null && (
+              <Badge variant="secondary" className="ml-0.5 px-1.5 py-0 text-[10px]">
+                {notificationTemplatesCount}
+              </Badge>
+            )}
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="venues" className="mt-0">
@@ -143,6 +162,13 @@ export function SettingsPage() {
           <ApiTokensTab
             canManage={canManage}
             onCountChange={setActiveTokensCount}
+          />
+        </TabsContent>
+
+        <TabsContent value="notifications" className="mt-0">
+          <NotificationTemplatesTab
+            canManage={canManage}
+            onCountChange={setNotificationTemplatesCount}
           />
         </TabsContent>
       </Tabs>

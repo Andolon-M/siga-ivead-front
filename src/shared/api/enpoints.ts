@@ -166,6 +166,9 @@ export const API_ENDPOINTS = {
     API_TOKENS: "/settings/api-tokens",
     API_TOKEN_REVOKE: (id: string | number) => `/settings/api-tokens/${id}/revoke`,
     API_TOKEN_ROTATE: (id: string | number) => `/settings/api-tokens/${id}/rotate`,
+    NOTIFICATION_TEMPLATES: "/settings/notification-templates",
+    NOTIFICATION_TEMPLATE_DETAIL: (id: string | number) => `/settings/notification-templates/${id}`,
+    REMINDER_LOGS: "/settings/reminder-logs",
   },
 
   // Calendar (Etapa 1 & 2: Matriz de Calendario Organizacional, Reuniones Internas y Asistencia Dual)
@@ -185,6 +188,8 @@ export const API_ENDPOINTS = {
     ATTENDANCE_QR: (id: string | number, memberId: string | number) =>
       `/calendar/entries/${id}/attendance/${memberId}/qr`,
     CHECK_IN: (id: string | number) => `/calendar/entries/${id}/check-in`,
+    ENTRY_REMINDERS: (id: string | number) => `/calendar/entries/${id}/reminders`,
+    RUN_REMINDERS_NOW: "/calendar/reminders/run-now",
   },
 
   // Meetings (Servicios / Reuniones Recurrentes)

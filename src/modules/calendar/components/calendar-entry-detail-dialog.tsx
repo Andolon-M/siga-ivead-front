@@ -4,6 +4,7 @@ import { format, isSameDay } from "date-fns"
 import { es } from "date-fns/locale"
 import {
   AlertTriangle,
+  Bell,
   Calendar,
   Church,
   Clock,
@@ -54,6 +55,7 @@ import {
   BLOCKING_LEVEL_LABELS,
   CALENDAR_STATUS_LABELS,
   MEMBER_STATUS_LABELS,
+  REMINDER_STATUS_LABELS,
   SOURCE_TYPE_SINGULAR_LABELS,
   VISIBILITY_LABELS,
   type CalendarAudienceRule,
@@ -61,6 +63,7 @@ import {
   type CalendarEntry,
   type CalendarEventStatus,
   type CalendarSourceType,
+  type ReminderStatus,
 } from "../types"
 
 interface CalendarEntryDetailDialogProps {
@@ -107,6 +110,28 @@ const BLOCKING_BADGE_CLASSES: Record<CalendarBlockingLevel, string> = {
     "bg-sky-100 text-sky-800 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800",
   INFORMATIVO:
     "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
+}
+
+const REMINDER_STATUS_BADGE_CLASSES: Record<ReminderStatus, string> = {
+  PENDIENTE:
+    "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
+  PROCESANDO:
+    "bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800",
+  ENVIADO:
+    "bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800",
+  FALLIDO:
+    "bg-rose-100 text-rose-800 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800",
+  CANCELADO:
+    "bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700",
+}
+
+function formatReminderOffsetShort(minutes: number): string {
+  if (minutes === 0) return "Al inicio"
+  if (minutes < 60) return `${minutes} min antes`
+  const hours = Math.floor(minutes / 60)
+  const mins = minutes % 60
+  if (mins === 0) return `${hours} h antes`
+  return `${hours} h ${mins} min antes`
 }
 
 function isValidHexColor(color: string | null | undefined): color is string {
@@ -490,6 +515,74 @@ export function CalendarEntryDetailDialog({
                 <span>{getAudienceRuleLabel(rule)}</span>
               </Badge>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* Recordatorios automáticos */}
+      {detail.reminders && detail.reminders.length > 0 && (
+        <div className="rounded-lg border p-3 bg-card space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+              <Bell className="h-3.5 w-3.5 text-primary" />
+              Recordatorios automáticos
+            </p>
+            <Badge variant="secondary" className="text-[11px]">
+              {detail.reminders.length}{" "}
+              {detail.reminders.length === 1 ? "programado" : "programados"}
+            </Badge>
+          </div>
+          <div className="space-y-2">
+            {detail.reminders.map((rem) => {
+              const logCount = rem._count?.logs ?? 0
+              const sentAtFormatted =
+                rem.sent_at && !Number.isNaN(new Date(rem.sent_at).getTime())
+                  ? format(new Date(rem.sent_at), "d MMM yyyy, HH:mm", { locale: es })
+                  : null
+
+              return (
+                <div
+                  key={rem.id}
+                  className="rounded-md border bg-muted/20 px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 text-sm font-medium">
+                        <Clock className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                        {formatReminderOffsetShort(rem.offset_minutes)}
+                      </span>
+                      <code className="text-[11px] font-mono bg-muted px-1.5 py-0.5 rounded">
+                        {rem.notification_key}
+                      </code>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                      {sentAtFormatted && <span>Enviado: {sentAtFormatted}</span>}
+                      <span>
+                        {logCount}{" "}
+                        {logCount === 1
+                          ? "destinatario registrado"
+                          : "destinatarios registrados"}
+                      </span>
+                    </div>
+                    {rem.last_error && (
+                      <p className="text-xs text-rose-600 dark:text-rose-400 break-words">
+                        {rem.last_error}
+                      </p>
+                    )}
+                  </div>
+
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      "shrink-0 self-start sm:self-center text-[11px] font-medium",
+                      REMINDER_STATUS_BADGE_CLASSES[rem.status]
+                    )}
+                  >
+                    {REMINDER_STATUS_LABELS[rem.status]}
+                  </Badge>
+                </div>
+              )
+            })}
           </div>
         </div>
       )}

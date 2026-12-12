@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react"
 import {
+  Bell,
+  Clock,
   Info,
   Loader2,
+  Lock,
   MapPin,
   Plus,
   Search,
@@ -34,8 +37,11 @@ import {
   SelectValue,
 } from "@/shared/components/ui/select"
 import { Separator } from "@/shared/components/ui/separator"
+import { Switch } from "@/shared/components/ui/switch"
 import { Textarea } from "@/shared/components/ui/textarea"
 import { usePermission } from "@/shared/hooks/use-permission"
+import { settingsService } from "@/modules/settings/services/settings.service"
+import type { NotificationTemplateMapping } from "@/modules/settings/types"
 import { calendarService } from "../services/calendar.service"
 import {
   AUDIENCE_TARGET_TYPE_LABELS,
@@ -43,6 +49,7 @@ import {
   BLOCKING_LEVEL_LABELS,
   CALENDAR_STATUS_LABELS,
   MEMBER_STATUS_LABELS,
+  REMINDER_STATUS_LABELS,
   VISIBILITY_LABELS,
   type CalendarAttendanceMemberRef,
   type CalendarAudienceTargetType,
@@ -52,9 +59,11 @@ import {
   type CalendarMetaMinistryRole,
   type CalendarMetaSystemRole,
   type CalendarMinistryRef,
+  type CalendarReminderItem,
   type CalendarVenueRef,
   type CalendarVisibility,
   type CreateInternalMeetingRequest,
+  type ReminderConfigInput,
 } from "../types"
 
 const EXTERNAL_VENUE_VALUE = "__EXTERNAL__"
@@ -86,6 +95,25 @@ const AUDIENCE_TARGET_OPTIONS: CalendarAudienceTargetType[] = [
   "SYSTEM_ROLE",
   "MEMBER",
 ]
+
+const DEFAULT_REMINDER_24H: ReminderConfigInput = {
+  offset_minutes: 1440,
+  notification_key: "CALENDAR_REMINDER_24H",
+}
+
+const DEFAULT_REMINDER_2H: ReminderConfigInput = {
+  offset_minutes: 120,
+  notification_key: "CALENDAR_REMINDER_2H",
+}
+
+function formatReminderOffset(minutes: number): string {
+  if (minutes === 0) return "Al inicio"
+  if (minutes < 60) return `${minutes} min antes`
+  const hours = Math.floor(minutes / 60)
+  const mins = minutes % 60
+  if (mins === 0) return `${hours} ${hours === 1 ? "hora" : "horas"} antes`
+  return `${hours} h ${mins} min antes`
+}
 
 interface DraftAudienceRule {
   target_type: CalendarAudienceTargetType
@@ -136,6 +164,7 @@ export function InternalMeetingFormDialog({
   const isEditing = Boolean(entry)
   const canManageAll = usePermission("calendar", "manage_all")
   const canManageMinistry = usePermission("calendar", "manage_ministry")
+  const canReadSettings = usePermission("settings", "read")
   const isMinistryRequired = !canManageAll && canManageMinistry
 
   // Catálogos
@@ -170,6 +199,16 @@ export function InternalMeetingFormDialog({
   const [searchingMembers, setSearchingMembers] = useState(false)
   const [memberLabelCache, setMemberLabelCache] = useState<Record<string, string>>({})
 
+  // Recordatorios automáticos (WhatsApp)
+  const [enableReminder24h, setEnableReminder24h] = useState(true)
+  const [enableReminder2h, setEnableReminder2h] = useState(true)
+  const [customReminders, setCustomReminders] = useState<ReminderConfigInput[]>([])
+  const [readOnlyReminders, setReadOnlyReminders] = useState<CalendarReminderItem[]>([])
+  const [customOffsetValue, setCustomOffsetValue] = useState("48")
+  const [customOffsetUnit, setCustomOffsetUnit] = useState<"hours" | "minutes">("hours")
+  const [customNotificationKey, setCustomNotificationKey] = useState("CALENDAR_REMINDER_24H")
+  const [availableTemplates, setAvailableTemplates] = useState<NotificationTemplateMapping[]>([])
+
   // Validación y envío
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [submitting, setSubmitting] = useState(false)
@@ -203,6 +242,15 @@ export function InternalMeetingFormDialog({
         if (!entry && isMinistryRequired && meta.manageable_ministry_ids.length === 1) {
           setMinistryId(meta.manageable_ministry_ids[0])
         }
+
+        if (canReadSettings) {
+          try {
+            const templates = await settingsService.getNotificationTemplates(true)
+            if (active) setAvailableTemplates(templates)
+          } catch {
+            // Silencioso si no hay acceso o no hay plantillas aún
+          }
+        }
       } catch (err) {
         console.error("Error al cargar catálogos para reunión interna:", err)
       } finally {
@@ -214,7 +262,7 @@ export function InternalMeetingFormDialog({
     return () => {
       active = false
     }
-  }, [open, entry, isMinistryRequired])
+  }, [open, entry, isMinistryRequired, canReadSettings])
 
   // Inicializar valores del formulario cuando cambia `open` o `entry`
   useEffect(() => {
@@ -257,6 +305,58 @@ export function InternalMeetingFormDialog({
             }))
           : []
       )
+
+      const applyReminders = (list: CalendarReminderItem[]) => {
+        const locked = list.filter(
+          (r) => r.status === "ENVIADO" || r.status === "PROCESANDO"
+        )
+        const pending = list.filter((r) => r.status === "PENDIENTE")
+
+        const has24h = pending.some(
+          (r) =>
+            r.offset_minutes === DEFAULT_REMINDER_24H.offset_minutes &&
+            r.notification_key === DEFAULT_REMINDER_24H.notification_key
+        )
+        const has2h = pending.some(
+          (r) =>
+            r.offset_minutes === DEFAULT_REMINDER_2H.offset_minutes &&
+            r.notification_key === DEFAULT_REMINDER_2H.notification_key
+        )
+        const extras = pending
+          .filter(
+            (r) =>
+              !(
+                r.offset_minutes === DEFAULT_REMINDER_24H.offset_minutes &&
+                r.notification_key === DEFAULT_REMINDER_24H.notification_key
+              ) &&
+              !(
+                r.offset_minutes === DEFAULT_REMINDER_2H.offset_minutes &&
+                r.notification_key === DEFAULT_REMINDER_2H.notification_key
+              )
+          )
+          .map((r) => ({
+            offset_minutes: r.offset_minutes,
+            notification_key: r.notification_key,
+          }))
+
+        setReadOnlyReminders(locked)
+        setEnableReminder24h(has24h)
+        setEnableReminder2h(has2h)
+        setCustomReminders(extras)
+      }
+
+      if (Array.isArray(entry.reminders)) {
+        applyReminders(entry.reminders)
+      } else {
+        setReadOnlyReminders([])
+        setEnableReminder24h(false)
+        setEnableReminder2h(false)
+        setCustomReminders([])
+        void calendarService
+          .getEntryReminders(entry.id)
+          .then(applyReminders)
+          .catch(() => undefined)
+      }
     } else {
       setTitle("")
       setDescription("")
@@ -270,7 +370,14 @@ export function InternalMeetingFormDialog({
       setVisibility("RESTRINGIDA")
       setStatus("ACTIVO")
       setAudienceRules([])
+      setReadOnlyReminders([])
+      setEnableReminder24h(true)
+      setEnableReminder2h(true)
+      setCustomReminders([])
     }
+    setCustomOffsetValue("48")
+    setCustomOffsetUnit("hours")
+    setCustomNotificationKey("CALENDAR_REMINDER_24H")
   }, [open, entry])
 
   // Resolver nombres legibles para reglas MEMBER existentes al editar
@@ -518,6 +625,36 @@ export function InternalMeetingFormDialog({
     if (!validate()) return
 
     const isExternal = venueSelection === EXTERNAL_VENUE_VALUE
+
+    const is24hLocked = readOnlyReminders.some(
+      (r) =>
+        r.offset_minutes === DEFAULT_REMINDER_24H.offset_minutes &&
+        r.notification_key === DEFAULT_REMINDER_24H.notification_key
+    )
+    const is2hLocked = readOnlyReminders.some(
+      (r) =>
+        r.offset_minutes === DEFAULT_REMINDER_2H.offset_minutes &&
+        r.notification_key === DEFAULT_REMINDER_2H.notification_key
+    )
+
+    const remindersPayload: ReminderConfigInput[] = []
+    if (enableReminder24h && !is24hLocked) {
+      remindersPayload.push({ ...DEFAULT_REMINDER_24H })
+    }
+    if (enableReminder2h && !is2hLocked) {
+      remindersPayload.push({ ...DEFAULT_REMINDER_2H })
+    }
+    for (const item of customReminders) {
+      const exists = remindersPayload.some(
+        (existing) =>
+          existing.offset_minutes === item.offset_minutes &&
+          existing.notification_key === item.notification_key
+      )
+      if (!exists) {
+        remindersPayload.push(item)
+      }
+    }
+
     const payload: CreateInternalMeetingRequest = {
       source_type: "REUNION_INTERNA",
       title: title.trim(),
@@ -536,6 +673,7 @@ export function InternalMeetingFormDialog({
         target_type: r.target_type,
         target_value: r.target_value,
       })),
+      reminders: remindersPayload,
     }
 
     try {
@@ -597,6 +735,68 @@ export function InternalMeetingFormDialog({
     } finally {
       setConflictSubmitting(false)
     }
+  }
+
+  const is24hLocked = readOnlyReminders.some(
+    (r) =>
+      r.offset_minutes === DEFAULT_REMINDER_24H.offset_minutes &&
+      r.notification_key === DEFAULT_REMINDER_24H.notification_key
+  )
+  const is2hLocked = readOnlyReminders.some(
+    (r) =>
+      r.offset_minutes === DEFAULT_REMINDER_2H.offset_minutes &&
+      r.notification_key === DEFAULT_REMINDER_2H.notification_key
+  )
+
+  const handleAddCustomReminder = () => {
+    const rawNum = Number(customOffsetValue)
+    if (!Number.isFinite(rawNum) || rawNum < 0) return
+    const offsetMinutes =
+      customOffsetUnit === "hours" ? Math.round(rawNum * 60) : Math.round(rawNum)
+    const cleanKey = customNotificationKey
+      .trim()
+      .toUpperCase()
+      .replace(/[\s-]+/g, "_")
+      .replace(/[^A-Z0-9_]/g, "")
+    if (!cleanKey) return
+
+    if (
+      offsetMinutes === DEFAULT_REMINDER_24H.offset_minutes &&
+      cleanKey === DEFAULT_REMINDER_24H.notification_key
+    ) {
+      if (!is24hLocked) setEnableReminder24h(true)
+      return
+    }
+    if (
+      offsetMinutes === DEFAULT_REMINDER_2H.offset_minutes &&
+      cleanKey === DEFAULT_REMINDER_2H.notification_key
+    ) {
+      if (!is2hLocked) setEnableReminder2h(true)
+      return
+    }
+
+    const exists =
+      customReminders.some(
+        (r) => r.offset_minutes === offsetMinutes && r.notification_key === cleanKey
+      ) ||
+      readOnlyReminders.some(
+        (r) => r.offset_minutes === offsetMinutes && r.notification_key === cleanKey
+      )
+    if (exists) return
+
+    setCustomReminders((prev) => [
+      ...prev,
+      { offset_minutes: offsetMinutes, notification_key: cleanKey },
+    ])
+  }
+
+  const removeCustomReminder = (offsetMinutes: number, notificationKey: string) => {
+    setCustomReminders((prev) =>
+      prev.filter(
+        (r) =>
+          !(r.offset_minutes === offsetMinutes && r.notification_key === notificationKey)
+      )
+    )
   }
 
   return (
@@ -1108,6 +1308,249 @@ export function InternalMeetingFormDialog({
                           disabled={submitting}
                           className="ml-0.5 rounded-full p-0.5 hover:bg-destructive/15 hover:text-destructive transition-colors"
                           aria-label="Eliminar regla"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <Separator />
+
+            {/* Recordatorios automáticos (WhatsApp) */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Bell className="h-4 w-4 text-primary" />
+                  <h3 className="text-sm font-semibold">
+                    Recordatorios automáticos (WhatsApp)
+                  </h3>
+                </div>
+                <Badge variant="secondary" className="text-xs">
+                  {(enableReminder24h && !is24hLocked ? 1 : 0) +
+                    (enableReminder2h && !is2hLocked ? 1 : 0) +
+                    customReminders.length}{" "}
+                  activos
+                </Badge>
+              </div>
+
+              {readOnlyReminders.length > 0 && (
+                <div className="rounded-lg border bg-muted/30 p-3 space-y-2">
+                  <p className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+                    <Lock className="h-3.5 w-3.5" />
+                    Recordatorios ya enviados o en proceso (solo lectura)
+                  </p>
+                  <div className="space-y-1.5">
+                    {readOnlyReminders.map((rem) => (
+                      <div
+                        key={rem.id}
+                        className="flex items-center justify-between gap-2 text-xs bg-background rounded-md border px-2.5 py-1.5"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Clock className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                          <span className="font-medium">
+                            {formatReminderOffset(rem.offset_minutes)}
+                          </span>
+                          <code className="font-mono text-[11px] bg-muted px-1.5 py-0.5 rounded truncate">
+                            {rem.notification_key}
+                          </code>
+                        </div>
+                        <Badge
+                          variant="outline"
+                          className={
+                            rem.status === "ENVIADO"
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-[11px]"
+                              : "bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/30 text-[11px]"
+                          }
+                        >
+                          {REMINDER_STATUS_LABELS[rem.status]}
+                        </Badge>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex items-center justify-between rounded-lg border p-3 bg-card">
+                  <div className="space-y-0.5 pr-3">
+                    <Label
+                      htmlFor="meeting-reminder-24h"
+                      className="text-sm font-medium cursor-pointer"
+                    >
+                      24 horas antes
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground font-mono">
+                      CALENDAR_REMINDER_24H
+                    </p>
+                  </div>
+                  <Switch
+                    id="meeting-reminder-24h"
+                    checked={is24hLocked ? true : enableReminder24h}
+                    disabled={submitting || is24hLocked}
+                    onCheckedChange={setEnableReminder24h}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between rounded-lg border p-3 bg-card">
+                  <div className="space-y-0.5 pr-3">
+                    <Label
+                      htmlFor="meeting-reminder-2h"
+                      className="text-sm font-medium cursor-pointer"
+                    >
+                      2 horas antes
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground font-mono">
+                      CALENDAR_REMINDER_2H
+                    </p>
+                  </div>
+                  <Switch
+                    id="meeting-reminder-2h"
+                    checked={is2hLocked ? true : enableReminder2h}
+                    disabled={submitting || is2hLocked}
+                    onCheckedChange={setEnableReminder2h}
+                  />
+                </div>
+              </div>
+
+              {/* Añadir recordatorio personalizado */}
+              <div className="rounded-lg border p-3 space-y-3 bg-muted/20">
+                <p className="text-xs font-medium text-muted-foreground">
+                  Añadir recordatorio personalizado (opcional)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                  <div className="sm:col-span-3 space-y-1">
+                    <Label className="text-xs">Anticipación</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      step={1}
+                      value={customOffsetValue}
+                      onChange={(e) => setCustomOffsetValue(e.target.value)}
+                      disabled={submitting}
+                      placeholder="48"
+                    />
+                  </div>
+                  <div className="sm:col-span-3 space-y-1">
+                    <Label className="text-xs">Unidad</Label>
+                    <Select
+                      value={customOffsetUnit}
+                      onValueChange={(val) =>
+                        setCustomOffsetUnit(val as "hours" | "minutes")
+                      }
+                      disabled={submitting}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="hours">Horas antes</SelectItem>
+                        <SelectItem value="minutes">Minutos antes</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="sm:col-span-4 space-y-1">
+                    <Label className="text-xs">Clave de plantilla</Label>
+                    {availableTemplates.length > 0 ? (
+                      <Select
+                        value={
+                          availableTemplates.some(
+                            (t) => t.notification_key === customNotificationKey
+                          )
+                            ? customNotificationKey
+                            : "__CUSTOM__"
+                        }
+                        onValueChange={(val) => {
+                          setCustomNotificationKey(val === "__CUSTOM__" ? "" : val)
+                        }}
+                        disabled={submitting}
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {availableTemplates.map((tpl) => (
+                            <SelectItem key={tpl.id} value={tpl.notification_key}>
+                              {tpl.display_name} ({tpl.notification_key})
+                            </SelectItem>
+                          ))}
+                          <SelectItem value="__CUSTOM__">Escribir otra clave...</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      <Input
+                        value={customNotificationKey}
+                        onChange={(e) =>
+                          setCustomNotificationKey(e.target.value.toUpperCase())
+                        }
+                        placeholder="CALENDAR_REMINDER_24H"
+                        className="font-mono text-xs"
+                        disabled={submitting}
+                      />
+                    )}
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="w-full"
+                      disabled={
+                        submitting ||
+                        customOffsetValue.trim() === "" ||
+                        !customNotificationKey.trim()
+                      }
+                      onClick={handleAddCustomReminder}
+                    >
+                      <Plus className="h-4 w-4 mr-1" />
+                      Añadir
+                    </Button>
+                  </div>
+                </div>
+
+                {availableTemplates.length > 0 &&
+                  !availableTemplates.some(
+                    (t) => t.notification_key === customNotificationKey
+                  ) && (
+                    <Input
+                      value={customNotificationKey}
+                      onChange={(e) =>
+                        setCustomNotificationKey(e.target.value.toUpperCase())
+                      }
+                      placeholder="Escribe la clave de plantilla (ej: CALENDAR_REMINDER_48H)"
+                      className="font-mono text-xs bg-background"
+                      disabled={submitting}
+                    />
+                  )}
+
+                {customReminders.length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {customReminders.map((rem) => (
+                      <Badge
+                        key={`${rem.offset_minutes}:${rem.notification_key}`}
+                        variant="secondary"
+                        className="pl-2.5 pr-1 py-1 gap-1.5 text-xs font-normal"
+                      >
+                        <Clock className="h-3 w-3 text-primary" />
+                        <span className="font-semibold">
+                          {formatReminderOffset(rem.offset_minutes)}
+                        </span>
+                        <code className="font-mono text-[11px]">
+                          ({rem.notification_key})
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            removeCustomReminder(
+                              rem.offset_minutes,
+                              rem.notification_key
+                            )
+                          }
+                          disabled={submitting}
+                          className="ml-0.5 rounded-full p-0.5 hover:bg-destructive/15 hover:text-destructive transition-colors"
+                          aria-label="Eliminar recordatorio"
                         >
                           <Trash2 className="h-3 w-3" />
                         </button>
