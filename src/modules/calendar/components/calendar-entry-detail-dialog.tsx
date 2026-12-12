@@ -15,10 +15,22 @@ import {
   Loader2,
   Lock,
   MapPin,
+  Pencil,
   ShieldAlert,
   Sparkles,
+  Trash2,
   Users,
 } from "lucide-react"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/shared/components/ui/alert-dialog"
 import {
   Dialog,
   DialogContent,
@@ -31,15 +43,20 @@ import { Badge } from "@/shared/components/ui/badge"
 import { Button } from "@/shared/components/ui/button"
 import { Separator } from "@/shared/components/ui/separator"
 import { Alert, AlertDescription, AlertTitle } from "@/shared/components/ui/alert"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/components/ui/tabs"
 import { cn } from "@/shared/lib/utils"
+import { usePermission } from "@/shared/hooks/use-permission"
+import { CalendarAttendancePanel } from "./calendar-attendance-panel"
 import { calendarService } from "../services/calendar.service"
 import {
+  AUDIENCE_TARGET_TYPE_LABELS,
   BLOCKING_LEVEL_DESCRIPTIONS,
   BLOCKING_LEVEL_LABELS,
   CALENDAR_STATUS_LABELS,
   MEMBER_STATUS_LABELS,
   SOURCE_TYPE_SINGULAR_LABELS,
   VISIBILITY_LABELS,
+  type CalendarAudienceRule,
   type CalendarBlockingLevel,
   type CalendarEntry,
   type CalendarEventStatus,
@@ -50,7 +67,11 @@ interface CalendarEntryDetailDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   entry: CalendarEntry | null
+  manageableMinistryIds?: string[]
   onSelectEntry?: (entryId: string) => void
+  onEditEntry?: (entry: CalendarEntry) => void
+  onDeleted?: (entryId: string) => void
+  onEntryUpdated?: () => void
 }
 
 const SOURCE_BADGE_CLASSES: Record<CalendarSourceType, string> = {
@@ -153,16 +174,36 @@ export function CalendarEntryDetailDialog({
   open,
   onOpenChange,
   entry,
+  manageableMinistryIds = [],
   onSelectEntry,
+  onEditEntry,
+  onDeleted,
+  onEntryUpdated,
 }: CalendarEntryDetailDialogProps) {
   const navigate = useNavigate()
+  const canManageAll = usePermission("calendar", "manage_all")
+  const canManageMinistry = usePermission("calendar", "manage_ministry")
+
   const [detail, setDetail] = useState<CalendarEntry | null>(entry)
+  const canManageInternalMeeting =
+    canManageAll ||
+    (canManageMinistry &&
+      Boolean(
+        detail?.ministry_id &&
+          manageableMinistryIds.includes(String(detail.ministry_id))
+      ))
   const [loadingDetail, setLoadingDetail] = useState(false)
   const [imageFailed, setImageFailed] = useState(false)
+  const [activeTab, setActiveTab] = useState<"details" | "attendance">("details")
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [audienceLabels, setAudienceLabels] = useState<Record<string, string>>({})
 
   useEffect(() => {
     setDetail(entry)
     setImageFailed(false)
+    setActiveTab("details")
+    setDeleteDialogOpen(false)
 
     if (!open || !entry?.id) return
 
@@ -189,8 +230,71 @@ export function CalendarEntryDetailDialog({
     }
   }, [open, entry])
 
+  // Resolver nombres legibles para las reglas de audiencia configuradas
+  useEffect(() => {
+    const rules = detail?.audience_rules ?? []
+    if (!open || rules.length === 0) return
+
+    let active = true
+    const resolveLabels = async () => {
+      const nextMap: Record<string, string> = {}
+      const needsMeta = rules.some(
+        (r) =>
+          (r.target_type === "MINISTRY" ||
+            r.target_type === "MINISTRY_ROLE" ||
+            r.target_type === "SYSTEM_ROLE") &&
+          !r.label
+      )
+      const memberIds = rules
+        .filter((r) => r.target_type === "MEMBER" && !r.label)
+        .map((r) => r.target_value)
+
+      const [metaRes, membersRes] = await Promise.allSettled([
+        needsMeta ? calendarService.getMeta() : Promise.resolve(null),
+        memberIds.length > 0
+          ? calendarService.lookupMembers({ ids: memberIds })
+          : Promise.resolve([]),
+      ])
+
+      if (!active) return
+
+      if (metaRes.status === "fulfilled" && metaRes.value) {
+        metaRes.value.ministries.forEach((m) => {
+          nextMap[`MINISTRY:${m.id}`] = m.name
+        })
+        metaRes.value.ministry_roles.forEach((mr) => {
+          nextMap[`MINISTRY_ROLE:${mr.id}`] = mr.ministry?.name
+            ? `${mr.name} (${mr.ministry.name})`
+            : mr.name
+        })
+        metaRes.value.system_roles.forEach((sr) => {
+          nextMap[`SYSTEM_ROLE:${sr.id}`] = sr.name
+        })
+      }
+
+      if (membersRes.status === "fulfilled" && Array.isArray(membersRes.value)) {
+        membersRes.value.forEach((m) => {
+          const fullName = `${m.name ?? ""} ${m.last_name ?? ""}`.trim()
+          nextMap[`MEMBER:${m.id}`] = m.dni_user
+            ? `${fullName} (${m.dni_user})`
+            : fullName || `Miembro #${m.id}`
+        })
+      }
+
+      if (Object.keys(nextMap).length > 0) {
+        setAudienceLabels((prev) => ({ ...prev, ...nextMap }))
+      }
+    }
+
+    void resolveLabels()
+    return () => {
+      active = false
+    }
+  }, [open, detail?.audience_rules])
+
   if (!detail) return null
 
+  const isInternalMeeting = detail.source_type === "REUNION_INTERNA"
   const { dateLabel, timeLabel } = formatEntryDateRange(detail.start_at, detail.end_at)
   const originRoute = getOriginRoute(detail)
   const customBadgeColor = isValidHexColor(detail.badge_color) ? detail.badge_color.trim() : null
@@ -199,284 +303,436 @@ export function CalendarEntryDetailDialog({
     detail.external_location ||
     "Ubicación por definir"
 
+  const getAudienceRuleLabel = (rule: CalendarAudienceRule): string => {
+    if (rule.label) return rule.label
+    if (rule.target_type === "MEMBER_STATUS") {
+      return MEMBER_STATUS_LABELS[rule.target_value] ?? rule.target_value
+    }
+    return (
+      audienceLabels[`${rule.target_type}:${rule.target_value}`] ??
+      `#${rule.target_value}`
+    )
+  }
+
   const handleGoToOrigin = () => {
     if (!originRoute) return
     onOpenChange(false)
     navigate(originRoute)
   }
 
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2 pr-6">
-            <Badge
-              variant="outline"
-              className={cn("font-medium", SOURCE_BADGE_CLASSES[detail.source_type])}
-            >
-              {SOURCE_TYPE_SINGULAR_LABELS[detail.source_type]}
-            </Badge>
+  const handleDeleteConfirm = async () => {
+    try {
+      setDeleting(true)
+      await calendarService.deleteEntry(detail.id)
+      setDeleteDialogOpen(false)
+      onOpenChange(false)
+      onDeleted?.(detail.id)
+    } catch (err) {
+      console.error("Error al eliminar reunión interna:", err)
+    } finally {
+      setDeleting(false)
+    }
+  }
 
-            {detail.badge_label && (
-              <Badge
-                variant="outline"
-                style={
-                  customBadgeColor
-                    ? {
-                        backgroundColor: customBadgeColor,
-                        borderColor: customBadgeColor,
-                        color: getContrastTextColor(customBadgeColor),
-                      }
-                    : undefined
-                }
-                className={cn(
-                  "font-medium",
-                  !customBadgeColor &&
-                    "bg-indigo-600 text-white border-indigo-600 dark:bg-indigo-500"
-                )}
-              >
-                <Sparkles className="h-3 w-3" />
-                {detail.badge_label}
-              </Badge>
+  const detailsContent = (
+    <div className="space-y-5 py-1">
+      {detail.image_url && !imageFailed && (
+        <div className="overflow-hidden rounded-lg border bg-muted/30">
+          <img
+            src={detail.image_url}
+            alt={detail.title}
+            onError={() => setImageFailed(true)}
+            className="w-full max-h-56 object-cover"
+          />
+        </div>
+      )}
+
+      {detail.conflict_override_reason && (
+        <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+          <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+          <AlertTitle className="text-sm font-semibold">
+            Excepción de conflicto registrada
+          </AlertTitle>
+          <AlertDescription className="text-xs sm:text-sm space-y-1">
+            <p>{detail.conflict_override_reason}</p>
+            {detail.override_user?.email && (
+              <p className="text-amber-800/80 dark:text-amber-200/80">
+                Autorizado por: {detail.override_user.email}
+              </p>
             )}
+          </AlertDescription>
+        </Alert>
+      )}
 
-            <Badge
-              variant="outline"
-              className={cn("font-medium", STATUS_BADGE_CLASSES[detail.status])}
-            >
-              {CALENDAR_STATUS_LABELS[detail.status]}
-            </Badge>
-
-            {detail.is_featured_on_landing && (
-              <Badge variant="secondary" className="font-medium">
-                Destacado en landing
-              </Badge>
-            )}
-
-            {loadingDetail && (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground ml-auto" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+        {/* Fecha y horario */}
+        <div className="flex items-start gap-3 rounded-lg border p-3 bg-card">
+          <Calendar className="h-4 w-4 text-primary mt-0.5 shrink-0" />
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-xs font-medium text-muted-foreground">Horario</p>
+            <p className="font-medium text-foreground">{dateLabel}</p>
+            {timeLabel && (
+              <p className="text-xs text-muted-foreground flex items-center gap-1">
+                <Clock className="h-3 w-3" />
+                {timeLabel}
+              </p>
             )}
           </div>
+        </div>
 
-          <DialogTitle className="text-xl leading-snug">{detail.title}</DialogTitle>
-          {detail.description ? (
-            <DialogDescription className="text-sm text-muted-foreground whitespace-pre-line">
-              {detail.description}
-            </DialogDescription>
-          ) : (
-            <DialogDescription className="sr-only">
-              Detalle de la actividad del calendario organizacional
-            </DialogDescription>
-          )}
-        </DialogHeader>
-
-        <div className="space-y-5 py-1">
-          {detail.image_url && !imageFailed && (
-            <div className="overflow-hidden rounded-lg border bg-muted/30">
-              <img
-                src={detail.image_url}
-                alt={detail.title}
-                onError={() => setImageFailed(true)}
-                className="w-full max-h-56 object-cover"
-              />
-            </div>
-          )}
-
-          {detail.conflict_override_reason && (
-            <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
-              <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-              <AlertTitle className="text-sm font-semibold">
-                Excepción de conflicto registrada
-              </AlertTitle>
-              <AlertDescription className="text-xs sm:text-sm space-y-1">
-                <p>{detail.conflict_override_reason}</p>
-                {detail.override_user?.email && (
-                  <p className="text-amber-800/80 dark:text-amber-200/80">
-                    Autorizado por: {detail.override_user.email}
-                  </p>
-                )}
-              </AlertDescription>
-            </Alert>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-            {/* Fecha y horario */}
-            <div className="flex items-start gap-3 rounded-lg border p-3 bg-card">
-              <Calendar className="h-4 w-4 text-primary mt-0.5 shrink-0" />
-              <div className="min-w-0 space-y-0.5">
-                <p className="text-xs font-medium text-muted-foreground">Horario</p>
-                <p className="font-medium text-foreground">{dateLabel}</p>
-                {timeLabel && (
-                  <p className="text-xs text-muted-foreground flex items-center gap-1">
-                    <Clock className="h-3 w-3" />
-                    {timeLabel}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* Espacio o ubicación externa */}
-            <div className="flex items-start gap-3 rounded-lg border p-3 bg-card">
-              <MapPin className="h-4 w-4 text-primary mt-0.5 shrink-0" />
-              <div className="min-w-0 space-y-0.5">
-                <p className="text-xs font-medium text-muted-foreground">
-                  {detail.venue ? "Espacio reservado" : "Ubicación externa"}
-                </p>
-                <p className="font-medium text-foreground break-words">{locationText}</p>
-                <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                  {detail.venue?.is_virtual && <span>Espacio virtual</span>}
-                  {detail.venue?.capacity !== null && detail.venue?.capacity !== undefined && (
-                    <span>Capacidad: {detail.venue.capacity}</span>
-                  )}
-                  {detail.expected_attendees !== null && detail.expected_attendees !== undefined && (
-                    <span className="inline-flex items-center gap-1">
-                      <Users className="h-3 w-3" />
-                      Aforo esperado: {detail.expected_attendees}
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Nivel de bloqueo */}
-            <div className="flex items-start gap-3 rounded-lg border p-3 bg-card">
-              <ShieldAlert className="h-4 w-4 text-primary mt-0.5 shrink-0" />
-              <div className="min-w-0 space-y-1">
-                <p className="text-xs font-medium text-muted-foreground">Nivel de bloqueo</p>
-                <Badge
-                  variant="outline"
-                  className={cn("font-medium", BLOCKING_BADGE_CLASSES[detail.blocking_level])}
-                >
-                  {BLOCKING_LEVEL_LABELS[detail.blocking_level]}
-                </Badge>
-                <p className="text-xs text-muted-foreground">
-                  {BLOCKING_LEVEL_DESCRIPTIONS[detail.blocking_level]}
-                </p>
-              </div>
-            </div>
-
-            {/* Visibilidad */}
-            <div className="flex items-start gap-3 rounded-lg border p-3 bg-card">
-              {detail.visibility === "PUBLICA" ? (
-                <Globe className="h-4 w-4 text-primary mt-0.5 shrink-0" />
-              ) : (
-                <Lock className="h-4 w-4 text-primary mt-0.5 shrink-0" />
+        {/* Espacio o ubicación externa */}
+        <div className="flex items-start gap-3 rounded-lg border p-3 bg-card">
+          <MapPin className="h-4 w-4 text-primary mt-0.5 shrink-0" />
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-xs font-medium text-muted-foreground">
+              {detail.venue ? "Espacio reservado" : "Ubicación externa"}
+            </p>
+            <p className="font-medium text-foreground break-words">{locationText}</p>
+            <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+              {detail.venue?.is_virtual && <span>Espacio virtual</span>}
+              {detail.venue?.capacity !== null && detail.venue?.capacity !== undefined && (
+                <span>Capacidad: {detail.venue.capacity}</span>
               )}
-              <div className="min-w-0 space-y-1">
-                <p className="text-xs font-medium text-muted-foreground">Visibilidad</p>
-                <div className="flex items-center gap-1.5">
-                  <Eye className="h-3.5 w-3.5 text-muted-foreground" />
-                  <span className="font-medium">{VISIBILITY_LABELS[detail.visibility]}</span>
-                </div>
-                {detail.visibility === "RESTRINGIDA" &&
-                  detail.allowed_member_statuses &&
-                  detail.allowed_member_statuses.length > 0 && (
-                    <div className="flex flex-wrap gap-1 pt-0.5">
-                      {detail.allowed_member_statuses.map((st) => (
-                        <Badge key={st} variant="secondary" className="text-[11px] px-1.5 py-0">
-                          {MEMBER_STATUS_LABELS[st] ?? st}
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-              </div>
+              {detail.expected_attendees !== null &&
+                detail.expected_attendees !== undefined && (
+                  <span className="inline-flex items-center gap-1">
+                    <Users className="h-3 w-3" />
+                    Aforo esperado: {detail.expected_attendees}
+                  </span>
+                )}
             </div>
           </div>
+        </div>
 
-          {/* Ministerio */}
-          {detail.ministry && (
-            <div className="flex items-center gap-3 rounded-lg border p-3 bg-card text-sm">
-              <Church className="h-4 w-4 text-primary shrink-0" />
-              <div>
-                <p className="text-xs font-medium text-muted-foreground">Ministerio responsable</p>
-                <p className="font-medium">{detail.ministry.name}</p>
-              </div>
-            </div>
+        {/* Nivel de bloqueo */}
+        <div className="flex items-start gap-3 rounded-lg border p-3 bg-card">
+          <ShieldAlert className="h-4 w-4 text-primary mt-0.5 shrink-0" />
+          <div className="min-w-0 space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">Nivel de bloqueo</p>
+            <Badge
+              variant="outline"
+              className={cn("font-medium", BLOCKING_BADGE_CLASSES[detail.blocking_level])}
+            >
+              {BLOCKING_LEVEL_LABELS[detail.blocking_level]}
+            </Badge>
+            <p className="text-xs text-muted-foreground">
+              {BLOCKING_LEVEL_DESCRIPTIONS[detail.blocking_level]}
+            </p>
+          </div>
+        </div>
+
+        {/* Visibilidad */}
+        <div className="flex items-start gap-3 rounded-lg border p-3 bg-card">
+          {detail.visibility === "PUBLICA" ? (
+            <Globe className="h-4 w-4 text-primary mt-0.5 shrink-0" />
+          ) : (
+            <Lock className="h-4 w-4 text-primary mt-0.5 shrink-0" />
           )}
+          <div className="min-w-0 space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">Visibilidad</p>
+            <div className="flex items-center gap-1.5">
+              <Eye className="h-3.5 w-3.5 text-muted-foreground" />
+              <span className="font-medium">{VISIBILITY_LABELS[detail.visibility]}</span>
+            </div>
+            {detail.visibility === "RESTRINGIDA" &&
+              detail.allowed_member_statuses &&
+              detail.allowed_member_statuses.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {detail.allowed_member_statuses.map((st) => (
+                    <Badge key={st} variant="secondary" className="text-[11px] px-1.5 py-0">
+                      {MEMBER_STATUS_LABELS[st] ?? st}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+          </div>
+        </div>
+      </div>
 
-          {/* Vínculo padre / actividades hijas */}
-          {(detail.linked_entry || (detail.child_entries && detail.child_entries.length > 0)) && (
-            <>
-              <Separator />
-              <div className="space-y-3">
-                {detail.linked_entry && (
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
-                      <Link2 className="h-3.5 w-3.5" />
-                      Actividad principal vinculada
+      {/* Ministerio */}
+      {detail.ministry && (
+        <div className="flex items-center gap-3 rounded-lg border p-3 bg-card text-sm">
+          <Church className="h-4 w-4 text-primary shrink-0" />
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">
+              Ministerio responsable
+            </p>
+            <p className="font-medium">{detail.ministry.name}</p>
+          </div>
+        </div>
+      )}
+
+      {/* Reglas de audiencia configuradas */}
+      {detail.audience_rules && detail.audience_rules.length > 0 && (
+        <div className="rounded-lg border p-3 bg-card space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+              <Users className="h-3.5 w-3.5 text-primary" />
+              Audiencia convocada ({detail.audience_rules.length}{" "}
+              {detail.audience_rules.length === 1 ? "regla" : "reglas"})
+            </p>
+            {detail._count?.attendances !== undefined && (
+              <Badge variant="secondary" className="text-[11px]">
+                {detail._count.attendances} en lista de asistencia
+              </Badge>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {detail.audience_rules.map((rule) => (
+              <Badge
+                key={rule.id ?? `${rule.target_type}:${rule.target_value}`}
+                variant="secondary"
+                className="text-xs font-normal gap-1"
+              >
+                <span className="font-semibold">
+                  {AUDIENCE_TARGET_TYPE_LABELS[rule.target_type] ?? rule.target_type}:
+                </span>
+                <span>{getAudienceRuleLabel(rule)}</span>
+              </Badge>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Vínculo padre / actividades hijas */}
+      {(detail.linked_entry || (detail.child_entries && detail.child_entries.length > 0)) && (
+        <>
+          <Separator />
+          <div className="space-y-3">
+            {detail.linked_entry && (
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+                  <Link2 className="h-3.5 w-3.5" />
+                  Actividad principal vinculada
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onSelectEntry?.(detail.linked_entry!.id)}
+                  className="w-full text-left rounded-lg border p-3 hover:bg-accent/50 transition-colors flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="font-medium text-sm truncate">
+                      {detail.linked_entry.title}
                     </p>
+                    <p className="text-xs text-muted-foreground">
+                      {SOURCE_TYPE_SINGULAR_LABELS[detail.linked_entry.source_type]} •{" "}
+                      {format(new Date(detail.linked_entry.start_at), "d MMM yyyy, HH:mm", {
+                        locale: es,
+                      })}
+                    </p>
+                  </div>
+                  <Badge variant="outline" className="shrink-0 text-xs">
+                    Ver detalle
+                  </Badge>
+                </button>
+              </div>
+            )}
+
+            {detail.child_entries && detail.child_entries.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+                  <GitBranch className="h-3.5 w-3.5" />
+                  Actividades vinculadas ({detail.child_entries.length})
+                </p>
+                <div className="space-y-1.5">
+                  {detail.child_entries.map((child) => (
                     <button
+                      key={child.id}
                       type="button"
-                      onClick={() => onSelectEntry?.(detail.linked_entry!.id)}
-                      className="w-full text-left rounded-lg border p-3 hover:bg-accent/50 transition-colors flex items-center justify-between gap-3"
+                      onClick={() => onSelectEntry?.(child.id)}
+                      className="w-full text-left rounded-lg border p-2.5 hover:bg-accent/50 transition-colors flex items-center justify-between gap-3"
                     >
                       <div className="min-w-0">
-                        <p className="font-medium text-sm truncate">{detail.linked_entry.title}</p>
+                        <p className="font-medium text-sm truncate">{child.title}</p>
                         <p className="text-xs text-muted-foreground">
-                          {SOURCE_TYPE_SINGULAR_LABELS[detail.linked_entry.source_type]} •{" "}
-                          {format(new Date(detail.linked_entry.start_at), "d MMM yyyy, HH:mm", {
+                          {SOURCE_TYPE_SINGULAR_LABELS[child.source_type]} •{" "}
+                          {format(new Date(child.start_at), "d MMM yyyy, HH:mm", {
                             locale: es,
                           })}
                         </p>
                       </div>
-                      <Badge variant="outline" className="shrink-0 text-xs">
-                        Ver detalle
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          "shrink-0 text-[11px]",
+                          SOURCE_BADGE_CLASSES[child.source_type]
+                        )}
+                      >
+                        {SOURCE_TYPE_SINGULAR_LABELS[child.source_type]}
                       </Badge>
                     </button>
-                  </div>
-                )}
-
-                {detail.child_entries && detail.child_entries.length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
-                      <GitBranch className="h-3.5 w-3.5" />
-                      Actividades vinculadas ({detail.child_entries.length})
-                    </p>
-                    <div className="space-y-1.5">
-                      {detail.child_entries.map((child) => (
-                        <button
-                          key={child.id}
-                          type="button"
-                          onClick={() => onSelectEntry?.(child.id)}
-                          className="w-full text-left rounded-lg border p-2.5 hover:bg-accent/50 transition-colors flex items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0">
-                            <p className="font-medium text-sm truncate">{child.title}</p>
-                            <p className="text-xs text-muted-foreground">
-                              {SOURCE_TYPE_SINGULAR_LABELS[child.source_type]} •{" "}
-                              {format(new Date(child.start_at), "d MMM yyyy, HH:mm", {
-                                locale: es,
-                              })}
-                            </p>
-                          </div>
-                          <Badge
-                            variant="outline"
-                            className={cn("shrink-0 text-[11px]", SOURCE_BADGE_CLASSES[child.source_type])}
-                          >
-                            {SOURCE_TYPE_SINGULAR_LABELS[child.source_type]}
-                          </Badge>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                  ))}
+                </div>
               </div>
-            </>
-          )}
-        </div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  )
 
-        <DialogFooter className="gap-2 sm:justify-between">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cerrar
-          </Button>
-          {originRoute && (
-            <Button onClick={handleGoToOrigin}>
-              <ExternalLink className="h-4 w-4 mr-2" />
-              Ir al módulo de origen
-            </Button>
+  return (
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent
+          className={cn(
+            "max-h-[90vh] overflow-y-auto",
+            isInternalMeeting ? "sm:max-w-3xl" : "sm:max-w-2xl"
           )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        >
+          <DialogHeader className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2 pr-6">
+              <Badge
+                variant="outline"
+                className={cn("font-medium", SOURCE_BADGE_CLASSES[detail.source_type])}
+              >
+                {SOURCE_TYPE_SINGULAR_LABELS[detail.source_type]}
+              </Badge>
+
+              {detail.badge_label && (
+                <Badge
+                  variant="outline"
+                  style={
+                    customBadgeColor
+                      ? {
+                          backgroundColor: customBadgeColor,
+                          borderColor: customBadgeColor,
+                          color: getContrastTextColor(customBadgeColor),
+                        }
+                      : undefined
+                  }
+                  className={cn(
+                    "font-medium",
+                    !customBadgeColor &&
+                      "bg-indigo-600 text-white border-indigo-600 dark:bg-indigo-500"
+                  )}
+                >
+                  <Sparkles className="h-3 w-3" />
+                  {detail.badge_label}
+                </Badge>
+              )}
+
+              <Badge
+                variant="outline"
+                className={cn("font-medium", STATUS_BADGE_CLASSES[detail.status])}
+              >
+                {CALENDAR_STATUS_LABELS[detail.status]}
+              </Badge>
+
+              {detail.is_featured_on_landing && (
+                <Badge variant="secondary" className="font-medium">
+                  Destacado en landing
+                </Badge>
+              )}
+
+              {loadingDetail && (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground ml-auto" />
+              )}
+            </div>
+
+            <DialogTitle className="text-xl leading-snug">{detail.title}</DialogTitle>
+            {detail.description ? (
+              <DialogDescription className="text-sm text-muted-foreground whitespace-pre-line">
+                {detail.description}
+              </DialogDescription>
+            ) : (
+              <DialogDescription className="sr-only">
+                Detalle de la actividad del calendario organizacional
+              </DialogDescription>
+            )}
+          </DialogHeader>
+
+          {isInternalMeeting ? (
+            <Tabs
+              value={activeTab}
+              onValueChange={(v) => setActiveTab(v as "details" | "attendance")}
+              className="w-full"
+            >
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="details">Detalles</TabsTrigger>
+                <TabsTrigger value="attendance">Asistencia (Manual + QR)</TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="details" className="pt-2">
+                {detailsContent}
+              </TabsContent>
+
+              <TabsContent value="attendance" className="pt-2">
+                <CalendarAttendancePanel
+                  entry={detail}
+                  canManage={canManageInternalMeeting}
+                  onAttendanceUpdated={onEntryUpdated}
+                />
+              </TabsContent>
+            </Tabs>
+          ) : (
+            detailsContent
+          )}
+
+          <DialogFooter className="gap-2 sm:justify-between">
+            <Button variant="outline" onClick={() => onOpenChange(false)}>
+              Cerrar
+            </Button>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {isInternalMeeting && canManageInternalMeeting && (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => onEditEntry?.(detail)}
+                  >
+                    <Pencil className="h-4 w-4 mr-2" />
+                    Editar
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    onClick={() => setDeleteDialogOpen(true)}
+                  >
+                    <Trash2 className="h-4 w-4 mr-2" />
+                    Eliminar
+                  </Button>
+                </>
+              )}
+
+              {originRoute && (
+                <Button onClick={handleGoToOrigin}>
+                  <ExternalLink className="h-4 w-4 mr-2" />
+                  Ir al módulo de origen
+                </Button>
+              )}
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Confirmación de eliminación */}
+      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar reunión interna?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Esta acción eliminará la reunión <strong>{detail.title}</strong> y sus
+              registros de asistencia asociados. No se puede deshacer.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault()
+                void handleDeleteConfirm()
+              }}
+              disabled={deleting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deleting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Sí, eliminar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   )
 }

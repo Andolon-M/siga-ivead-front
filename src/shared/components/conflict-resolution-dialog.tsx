@@ -46,6 +46,7 @@ const SOURCE_TYPE_LABELS: Record<string, string> = {
   CULTO: "Culto",
   EVENTO: "Evento",
   VOLUNTARIADO: "Voluntariado",
+  REUNION_INTERNA: "Reunión Interna",
   RESERVA: "Reserva",
 }
 

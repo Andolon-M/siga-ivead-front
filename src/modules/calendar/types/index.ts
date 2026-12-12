@@ -21,6 +21,123 @@ export type CalendarEventStatus =
 
 export type CalendarViewMode = "month" | "week" | "day"
 
+export type CalendarAudienceTargetType =
+  | "MEMBER_STATUS"
+  | "MINISTRY"
+  | "MINISTRY_ROLE"
+  | "SYSTEM_ROLE"
+  | "MEMBER"
+
+export type CalendarAttendanceStatus =
+  | "CONVOCADO"
+  | "CONFIRMADO"
+  | "ASISTIO"
+  | "AUSENTE"
+  | "EXCUSADO"
+
+export interface CalendarAudienceRule {
+  id?: string
+  entry_id?: string
+  target_type: CalendarAudienceTargetType
+  target_value: string
+  created_at?: string | null
+  label?: string | null
+}
+
+export interface CalendarAttendanceMemberRef {
+  id: string
+  name: string
+  last_name?: string | null
+  dni_user?: string | null
+  dni?: string | null
+  cell?: string | null
+  status?: string | null
+  user_email?: string | null
+}
+
+export interface CalendarAttendanceRecord {
+  id: string
+  entry_id: string
+  member_id: string
+  status: CalendarAttendanceStatus
+  qr_code: string | null
+  check_in_time: string | null
+  notes: string | null
+  created_at?: string | null
+  updated_at?: string | null
+  member?: CalendarAttendanceMemberRef | null
+}
+
+export interface CalendarAttendanceSummary {
+  total: number
+  CONVOCADO: number
+  CONFIRMADO: number
+  ASISTIO: number
+  AUSENTE: number
+  EXCUSADO: number
+}
+
+export interface CalendarAudiencePreviewResponse {
+  count: number
+  members: CalendarAttendanceMemberRef[]
+}
+
+export interface CalendarAttendanceResponse {
+  entry_id: string
+  summary: CalendarAttendanceSummary
+  records: CalendarAttendanceRecord[]
+}
+
+export interface SyncConvocadosResponse {
+  added: number
+  total: number
+  summary: CalendarAttendanceSummary
+  records: CalendarAttendanceRecord[]
+}
+
+export interface CalendarAttendanceQrResponse {
+  entry_id: string
+  member_id: string
+  qr_code: string
+  qr_data_url: string
+  status: CalendarAttendanceStatus
+  member?: CalendarAttendanceMemberRef | null
+}
+
+export interface CalendarCheckInResponse {
+  attendee?: CalendarAttendanceRecord | null
+  check_in?: {
+    id?: string | number
+    status?: string
+    check_in_time?: string | null
+  } | null
+  check_in_time?: string | null
+}
+
+export interface CreateInternalMeetingRequest {
+  source_type?: "REUNION_INTERNA"
+  title: string
+  description?: string | null
+  start_at: string
+  end_at: string
+  venue_id?: string | number | null
+  external_location?: string | null
+  blocking_level?: CalendarBlockingLevel
+  expected_attendees?: number | null
+  ministry_id?: string | number | null
+  visibility?: CalendarVisibility
+  status?: CalendarEventStatus
+  audience_rules?: Array<{
+    target_type: CalendarAudienceTargetType
+    target_value: string
+  }>
+  linked_entry_id?: string | number | null
+  override_conflict?: boolean
+  conflict_override_reason?: string | null
+}
+
+export type UpdateInternalMeetingRequest = Partial<CreateInternalMeetingRequest>
+
 export interface CalendarVenueRef {
   id: string
   name: string
@@ -97,6 +214,10 @@ export interface CalendarEntry {
   child_entries?: CalendarLinkedEntryRef[]
   override_user?: CalendarUserRef | null
   creator?: CalendarUserRef | null
+  audience_rules?: CalendarAudienceRule[]
+  _count?: {
+    attendances: number
+  }
 }
 
 export interface CalendarEntriesFilters {
@@ -201,4 +322,45 @@ export const MEMBER_STATUS_LABELS: Record<string, string> = {
   ASISTENTE: "Asistentes",
   ACTIVO: "Miembros activos",
   INACTIVO: "Inactivos",
+}
+
+export const AUDIENCE_TARGET_TYPE_LABELS: Record<CalendarAudienceTargetType, string> = {
+  MEMBER_STATUS: "Estado de miembro",
+  MINISTRY: "Ministerio",
+  MINISTRY_ROLE: "Rol de ministerio",
+  SYSTEM_ROLE: "Rol del sistema",
+  MEMBER: "Miembro específico",
+}
+
+export interface CalendarMetaMinistryRole {
+  id: string
+  ministry_id: string
+  name: string
+  is_leader: boolean
+  notify_by_default: boolean
+  ministry?: {
+    id: string
+    name: string
+  } | null
+}
+
+export interface CalendarMetaSystemRole {
+  id: string
+  name: string
+}
+
+export interface CalendarMetaResponse {
+  venues: CalendarVenueRef[]
+  ministries: CalendarMinistryRef[]
+  ministry_roles: CalendarMetaMinistryRole[]
+  system_roles: CalendarMetaSystemRole[]
+  manageable_ministry_ids: string[]
+}
+
+export const ATTENDANCE_STATUS_LABELS: Record<CalendarAttendanceStatus, string> = {
+  CONVOCADO: "Convocado",
+  CONFIRMADO: "Confirmado",
+  ASISTIO: "Asistió",
+  AUSENTE: "Ausente",
+  EXCUSADO: "Excusado",
 }

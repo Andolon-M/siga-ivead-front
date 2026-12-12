@@ -168,13 +168,23 @@ export const API_ENDPOINTS = {
     API_TOKEN_ROTATE: (id: string | number) => `/settings/api-tokens/${id}/rotate`,
   },
 
-  // Calendar (Etapa 1: Matriz de Calendario Organizacional)
+  // Calendar (Etapa 1 & 2: Matriz de Calendario Organizacional, Reuniones Internas y Asistencia Dual)
   CALENDAR: {
     PUBLIC_FEATURED: "/calendar/public-featured",
+    META: "/calendar/meta",
+    MEMBERS_LOOKUP: "/calendar/members-lookup",
     ENTRIES: "/calendar/entries",
     ENTRY_DETAIL: (id: string | number) => `/calendar/entries/${id}`,
     CHECK_CONFLICTS: "/calendar/check-conflicts",
     LINK_ENTRY: (id: string | number) => `/calendar/entries/${id}/link`,
+    AUDIENCE_PREVIEW: (id: string | number) => `/calendar/entries/${id}/audience-preview`,
+    ATTENDANCE: (id: string | number) => `/calendar/entries/${id}/attendance`,
+    ATTENDANCE_SYNC: (id: string | number) => `/calendar/entries/${id}/attendance/sync-convocados`,
+    ATTENDANCE_MEMBER: (id: string | number, memberId: string | number) =>
+      `/calendar/entries/${id}/attendance/${memberId}`,
+    ATTENDANCE_QR: (id: string | number, memberId: string | number) =>
+      `/calendar/entries/${id}/attendance/${memberId}/qr`,
+    CHECK_IN: (id: string | number) => `/calendar/entries/${id}/check-in`,
   },
 
   // Meetings (Servicios / Reuniones Recurrentes)

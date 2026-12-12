@@ -31,14 +31,11 @@ import {
   Loader2,
   Lock,
   MapPin,
+  Plus,
   RefreshCw,
   ShieldAlert,
   Sparkles,
 } from "lucide-react"
-import { axiosInstance } from "@/shared/api/axios.config"
-import { API_ENDPOINTS } from "@/shared/api/enpoints"
-import { ministriesService } from "@/modules/ministries/services/ministries.service"
-import type { Ministry } from "@/modules/ministries/types"
 import { Button } from "@/shared/components/ui/button"
 import { Badge } from "@/shared/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/components/ui/card"
@@ -51,7 +48,10 @@ import {
 } from "@/shared/components/ui/select"
 import { Tabs, TabsList, TabsTrigger } from "@/shared/components/ui/tabs"
 import { cn } from "@/shared/lib/utils"
+import { usePermission } from "@/shared/hooks/use-permission"
 import { CalendarEntryDetailDialog } from "../components/calendar-entry-detail-dialog"
+import { InternalMeetingFormDialog } from "../components/internal-meeting-form-dialog"
+import { calendarService } from "../services/calendar.service"
 import { useCalendarEntries } from "../hooks/use-calendar"
 import {
   BLOCKING_LEVEL_LABELS,
@@ -62,6 +62,7 @@ import {
   type CalendarEntriesFilters,
   type CalendarEntry,
   type CalendarEventStatus,
+  type CalendarMinistryRef,
   type CalendarSourceType,
   type CalendarVenueRef,
   type CalendarViewMode,
@@ -179,38 +180,29 @@ export function CalendarPage() {
   const [selectedMinistryId, setSelectedMinistryId] = useState<string>("ALL")
 
   const [venues, setVenues] = useState<CalendarVenueRef[]>([])
-  const [ministries, setMinistries] = useState<Ministry[]>([])
+  const [ministries, setMinistries] = useState<CalendarMinistryRef[]>([])
+  const [manageableMinistryIds, setManageableMinistryIds] = useState<string[]>([])
+
+  const canManageAll = usePermission("calendar", "manage_all")
+  const canManageMinistry = usePermission("calendar", "manage_ministry")
+  const canManageInternalMeetings =
+    canManageAll || (canManageMinistry && manageableMinistryIds.length > 0)
 
   const [selectedEntry, setSelectedEntry] = useState<CalendarEntry | null>(null)
   const [isDetailOpen, setIsDetailOpen] = useState(false)
+  const [isFormOpen, setIsFormOpen] = useState(false)
+  const [editingEntry, setEditingEntry] = useState<CalendarEntry | null>(null)
 
   useEffect(() => {
     let active = true
 
     const loadCatalogs = async () => {
       try {
-        const [venuesRes, ministriesRes] = await Promise.allSettled([
-          axiosInstance.get<{ data?: CalendarVenueRef[] }>(API_ENDPOINTS.SETTINGS.VENUES),
-          ministriesService.getMinistries({ pageSize: 100 }),
-        ])
-
+        const meta = await calendarService.getMeta()
         if (!active) return
-
-        if (venuesRes.status === "fulfilled") {
-          const rawVenues = venuesRes.value.data?.data
-          if (Array.isArray(rawVenues)) {
-            setVenues(rawVenues.map((v) => ({ ...v, id: String(v.id) })))
-          }
-        }
-
-        if (ministriesRes.status === "fulfilled") {
-          const res = ministriesRes.value
-          if ("data" in res && Array.isArray(res.data)) {
-            setMinistries(res.data)
-          } else if (Array.isArray(res)) {
-            setMinistries(res)
-          }
-        }
+        setVenues(meta.venues)
+        setMinistries(meta.ministries)
+        setManageableMinistryIds(meta.manageable_ministry_ids)
       } catch (err) {
         console.error("Error al cargar catálogos de filtros del calendario:", err)
       }
@@ -354,6 +346,32 @@ export function CalendarPage() {
     setView("day")
   }
 
+  const handleCreateInternalMeeting = () => {
+    setEditingEntry(null)
+    setIsFormOpen(true)
+  }
+
+  const handleEditInternalMeeting = (entryToEdit: CalendarEntry) => {
+    setIsDetailOpen(false)
+    setEditingEntry(entryToEdit)
+    setIsFormOpen(true)
+  }
+
+  const handleFormSuccess = (savedEntry: CalendarEntry) => {
+    void refetch()
+    if (editingEntry) {
+      setSelectedEntry(savedEntry)
+      setIsDetailOpen(true)
+    }
+    setEditingEntry(null)
+  }
+
+  const handleEntryDeleted = () => {
+    setSelectedEntry(null)
+    setIsDetailOpen(false)
+    void refetch()
+  }
+
   return (
     <div className="space-y-6">
       {/* Encabezado */}
@@ -368,6 +386,12 @@ export function CalendarPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {canManageInternalMeetings && (
+            <Button onClick={handleCreateInternalMeeting}>
+              <Plus className="h-4 w-4 mr-2" />
+              Nueva Reunión Interna
+            </Button>
+          )}
           <Button
             variant="outline"
             size="icon"
@@ -928,7 +952,26 @@ export function CalendarPage() {
         open={isDetailOpen}
         onOpenChange={setIsDetailOpen}
         entry={selectedEntry}
+        manageableMinistryIds={manageableMinistryIds}
         onSelectEntry={handleSelectEntryById}
+        onEditEntry={handleEditInternalMeeting}
+        onDeleted={handleEntryDeleted}
+        onEntryUpdated={() => {
+          void refetch()
+        }}
+      />
+
+      {/* Modal crear / editar reunión interna */}
+      <InternalMeetingFormDialog
+        open={isFormOpen}
+        onOpenChange={(nextOpen) => {
+          setIsFormOpen(nextOpen)
+          if (!nextOpen) {
+            setEditingEntry(null)
+          }
+        }}
+        entry={editingEntry}
+        onSuccess={handleFormSuccess}
       />
     </div>
   )
