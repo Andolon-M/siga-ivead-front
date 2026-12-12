@@ -49,6 +49,23 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/shared/components/ui/tabs"
 import { cn } from "@/shared/lib/utils"
 import { usePermission } from "@/shared/hooks/use-permission"
+import { toast } from "sonner"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/shared/components/ui/dropdown-menu"
+import { ApartarFechasDialog } from "@/modules/services/components/apartar-fechas-dialog"
+import { meetingsService } from "@/modules/services/services/meetings.service"
+import type {
+  CreateSessionRequest,
+  GenerateSessionsRequest,
+  RecurringMeeting,
+} from "@/modules/services/types"
+import { CreateEventDialog } from "@/modules/events/components/create-event-dialog"
+import { eventsService } from "@/modules/events/services/events.service"
+import type { CreateEventRequest } from "@/modules/events/types"
 import { CalendarEntryDetailDialog } from "../components/calendar-entry-detail-dialog"
 import { InternalMeetingFormDialog } from "../components/internal-meeting-form-dialog"
 import { calendarService } from "../services/calendar.service"
@@ -187,6 +204,13 @@ export function CalendarPage() {
   const canManageMinistry = usePermission("calendar", "manage_ministry")
   const canManageInternalMeetings =
     canManageAll || (canManageMinistry && manageableMinistryIds.length > 0)
+  const canCreateService = usePermission("services", "read")
+  const canCreateEvent = usePermission("events", "create")
+  const canCreateAnything = canManageInternalMeetings || canCreateService || canCreateEvent
+
+  const [isServiceDialogOpen, setIsServiceDialogOpen] = useState(false)
+  const [isEventDialogOpen, setIsEventDialogOpen] = useState(false)
+  const [recurringMeetings, setRecurringMeetings] = useState<RecurringMeeting[]>([])
 
   const [selectedEntry, setSelectedEntry] = useState<CalendarEntry | null>(null)
   const [isDetailOpen, setIsDetailOpen] = useState(false)
@@ -351,6 +375,34 @@ export function CalendarPage() {
     setIsFormOpen(true)
   }
 
+  const handleOpenServiceDialog = async () => {
+    try {
+      const res = await meetingsService.getRecurringMeetings({ is_active: true })
+      setRecurringMeetings(res.meetings)
+    } catch (err) {
+      console.error("Error al cargar plantillas de culto:", err)
+    }
+    setIsServiceDialogOpen(true)
+  }
+
+  const handleGenerateSessions = async (data: GenerateSessionsRequest) => {
+    const result = await meetingsService.generateSessions(data)
+    void refetch()
+    return result
+  }
+
+  const handleCreateSession = async (data: CreateSessionRequest) => {
+    const created = await meetingsService.createSession(data)
+    void refetch()
+    return created
+  }
+
+  const handleCreateEvent = async (data: CreateEventRequest) => {
+    await eventsService.createEvent(data)
+    toast.success("Evento creado exitosamente")
+    void refetch()
+  }
+
   const handleEditInternalMeeting = (entryToEdit: CalendarEntry) => {
     setIsDetailOpen(false)
     setEditingEntry(entryToEdit)
@@ -386,11 +438,35 @@ export function CalendarPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {canManageInternalMeetings && (
-            <Button onClick={handleCreateInternalMeeting}>
-              <Plus className="h-4 w-4 mr-2" />
-              Nueva Reunión Interna
-            </Button>
+          {canCreateAnything && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button>
+                  <Plus className="h-4 w-4 mr-1.5" />
+                  Nuevo
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {canCreateService && (
+                  <DropdownMenuItem onSelect={() => void handleOpenServiceDialog()}>
+                    <Church className="h-4 w-4 mr-2" />
+                    Culto
+                  </DropdownMenuItem>
+                )}
+                {canCreateEvent && (
+                  <DropdownMenuItem onSelect={() => setIsEventDialogOpen(true)}>
+                    <Sparkles className="h-4 w-4 mr-2" />
+                    Evento
+                  </DropdownMenuItem>
+                )}
+                {canManageInternalMeetings && (
+                  <DropdownMenuItem onSelect={handleCreateInternalMeeting}>
+                    <CalendarIcon className="h-4 w-4 mr-2" />
+                    Reunión
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
           <Button
             variant="outline"
@@ -972,6 +1048,22 @@ export function CalendarPage() {
         }}
         entry={editingEntry}
         onSuccess={handleFormSuccess}
+      />
+
+      {/* Agendar sesión de una plantilla de culto */}
+      <ApartarFechasDialog
+        open={isServiceDialogOpen}
+        onOpenChange={setIsServiceDialogOpen}
+        meetings={recurringMeetings}
+        onGenerateSessions={handleGenerateSessions}
+        onCreateSession={handleCreateSession}
+      />
+
+      {/* Crear evento */}
+      <CreateEventDialog
+        open={isEventDialogOpen}
+        onOpenChange={setIsEventDialogOpen}
+        onSubmit={handleCreateEvent}
       />
     </div>
   )

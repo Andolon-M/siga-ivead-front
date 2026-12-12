@@ -6,6 +6,7 @@ import {
   Church,
   Crown,
   Edit2,
+  Globe,
   Loader2,
   Plus,
   RefreshCw,
@@ -79,8 +80,10 @@ interface MinistryRoleFormState {
   notify_by_default: boolean
 }
 
+const GLOBAL_MINISTRY_VALUE = "__GLOBAL__"
+
 const INITIAL_FORM_STATE: MinistryRoleFormState = {
-  ministry_id: "",
+  ministry_id: GLOBAL_MINISTRY_VALUE,
   name: "",
   description: "",
   is_leader: false,
@@ -158,15 +161,26 @@ export function MinistryRolesTab({ canManage, onCountChange }: MinistryRolesTabP
   }, [selectedMinistryId, loadRoles])
 
   const filteredRoles = useMemo(() => {
-    if (!searchTerm.trim()) return roles
+    const baseList =
+      selectedMinistryId === "all"
+        ? roles
+        : roles.filter(
+            (role) =>
+              role.ministry_id === null ||
+              String(role.ministry_id) === selectedMinistryId
+          )
+
+    if (!searchTerm.trim()) return baseList
     const term = searchTerm.toLowerCase().trim()
-    return roles.filter(
+    return baseList.filter(
       (role) =>
         role.name.toLowerCase().includes(term) ||
         (role.description?.toLowerCase().includes(term) ?? false) ||
-        (role.ministry?.name.toLowerCase().includes(term) ?? false)
+        (role.ministry?.name.toLowerCase().includes(term) ?? false) ||
+        (role.ministry_id === null &&
+          ("todos los ministerios".includes(term) || "global".includes(term)))
     )
-  }, [roles, searchTerm])
+  }, [roles, searchTerm, selectedMinistryId])
 
   const selectedMinistryName = useMemo(() => {
     if (selectedMinistryId === "all") return null
@@ -174,17 +188,10 @@ export function MinistryRolesTab({ canManage, onCountChange }: MinistryRolesTabP
   }, [ministries, selectedMinistryId])
 
   const handleOpenCreate = () => {
-    const defaultMinistryId =
-      selectedMinistryId !== "all"
-        ? selectedMinistryId
-        : ministries.length > 0
-          ? String(ministries[0].id)
-          : ""
-
     setEditingRole(null)
     setFormState({
       ...INITIAL_FORM_STATE,
-      ministry_id: defaultMinistryId,
+      ministry_id: GLOBAL_MINISTRY_VALUE,
     })
     setIsDialogOpen(true)
   }
@@ -192,7 +199,7 @@ export function MinistryRolesTab({ canManage, onCountChange }: MinistryRolesTabP
   const handleOpenEdit = (role: MinistryRoleItem) => {
     setEditingRole(role)
     setFormState({
-      ministry_id: String(role.ministry_id),
+      ministry_id: role.ministry_id ? String(role.ministry_id) : GLOBAL_MINISTRY_VALUE,
       name: role.name,
       description: role.description ?? "",
       is_leader: role.is_leader,
@@ -204,11 +211,6 @@ export function MinistryRolesTab({ canManage, onCountChange }: MinistryRolesTabP
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    if (!formState.ministry_id) {
-      toast.error("Debes seleccionar un ministerio")
-      return
-    }
-
     const trimmedName = formState.name.trim()
     if (!trimmedName) {
       toast.error("El nombre del rol es requerido")
@@ -217,8 +219,13 @@ export function MinistryRolesTab({ canManage, onCountChange }: MinistryRolesTabP
 
     setIsSaving(true)
     try {
+      const resolvedMinistryId =
+        !formState.ministry_id || formState.ministry_id === GLOBAL_MINISTRY_VALUE
+          ? null
+          : formState.ministry_id
+
       const payload = {
-        ministry_id: formState.ministry_id,
+        ministry_id: resolvedMinistryId,
         name: trimmedName,
         description: formState.description.trim() || null,
         is_leader: formState.is_leader,
@@ -281,7 +288,7 @@ export function MinistryRolesTab({ canManage, onCountChange }: MinistryRolesTabP
               {canManage && (
                 <Button
                   onClick={handleOpenCreate}
-                  disabled={isLoadingMinistries || ministries.length === 0}
+                  disabled={isLoadingMinistries}
                   className="gap-2"
                 >
                   <Plus className="h-4 w-4" />
@@ -363,7 +370,7 @@ export function MinistryRolesTab({ canManage, onCountChange }: MinistryRolesTabP
                       : "Aún no se han creado roles personalizados para los ministerios."}
                 </p>
               </div>
-              {canManage && ministries.length > 0 && !searchTerm && (
+              {canManage && !searchTerm && (
                 <Button variant="outline" size="sm" onClick={handleOpenCreate} className="gap-1.5">
                   <Plus className="h-3.5 w-3.5" />
                   Crear primer rol
@@ -399,10 +406,20 @@ export function MinistryRolesTab({ canManage, onCountChange }: MinistryRolesTabP
                           </div>
                         </TableCell>
                         <TableCell>
-                          <Badge variant="outline" className="gap-1.5 font-normal">
-                            <Church className="h-3 w-3 text-muted-foreground" />
-                            {role.ministry?.name ?? `Ministerio #${role.ministry_id}`}
-                          </Badge>
+                          {role.ministry_id === null ? (
+                            <Badge
+                              variant="secondary"
+                              className="gap-1.5 font-medium bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/30"
+                            >
+                              <Globe className="h-3 w-3" />
+                              Todos los ministerios
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline" className="gap-1.5 font-normal">
+                              <Church className="h-3 w-3 text-muted-foreground" />
+                              {role.ministry?.name ?? `Ministerio #${role.ministry_id}`}
+                            </Badge>
+                          )}
                         </TableCell>
                         <TableCell>
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -490,19 +507,21 @@ export function MinistryRolesTab({ canManage, onCountChange }: MinistryRolesTabP
             <div className="py-4 space-y-4">
               <div className="space-y-1.5">
                 <Label htmlFor="mrole-ministry">
-                  Ministerio <span className="text-destructive">*</span>
+                  Ministerio
                 </Label>
                 <Select
-                  value={formState.ministry_id}
+                  value={formState.ministry_id || GLOBAL_MINISTRY_VALUE}
                   onValueChange={(val) =>
                     setFormState((prev) => ({ ...prev, ministry_id: val }))
                   }
-                  disabled={Boolean(editingRole)}
                 >
                   <SelectTrigger id="mrole-ministry">
                     <SelectValue placeholder="Selecciona un ministerio" />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value={GLOBAL_MINISTRY_VALUE}>
+                      Todos los ministerios (Global)
+                    </SelectItem>
                     {ministries.map((ministry) => (
                       <SelectItem key={ministry.id} value={String(ministry.id)}>
                         {ministry.name}
@@ -601,7 +620,7 @@ export function MinistryRolesTab({ canManage, onCountChange }: MinistryRolesTabP
               </Button>
               <Button
                 type="submit"
-                disabled={isSaving || !formState.name.trim() || !formState.ministry_id}
+                disabled={isSaving || !formState.name.trim()}
               >
                 {isSaving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
                 {editingRole ? "Guardar Cambios" : "Crear Rol"}
@@ -628,9 +647,11 @@ export function MinistryRolesTab({ canManage, onCountChange }: MinistryRolesTabP
                   <span className="font-semibold text-foreground">
                     "{roleToDelete?.name}"
                   </span>
-                  {roleToDelete?.ministry?.name
-                    ? ` del ministerio "${roleToDelete.ministry.name}"`
-                    : ""}
+                  {roleToDelete?.ministry_id === null
+                    ? " (rol global para todos los ministerios)"
+                    : roleToDelete?.ministry?.name
+                      ? ` del ministerio "${roleToDelete.ministry.name}"`
+                      : ""}
                   .
                 </p>
                 {(roleToDelete?._count?.members ?? 0) > 0 && (

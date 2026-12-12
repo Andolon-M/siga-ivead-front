@@ -4,7 +4,6 @@ import { Button } from "@/shared/components/ui/button"
 import { Input } from "@/shared/components/ui/input"
 import { Label } from "@/shared/components/ui/label"
 import { Textarea } from "@/shared/components/ui/textarea"
-import { Switch } from "@/shared/components/ui/switch"
 import {
   Dialog,
   DialogContent,
@@ -62,7 +61,6 @@ export function EditSessionDialog({
   const [startTime, setStartTime] = useState("10:00")
   const [durationMinutes, setDurationMinutes] = useState(120)
   const [status, setStatus] = useState<SessionStatus>("PLANIFICADO")
-  const [isSantaCena, setIsSantaCena] = useState(false)
   const [specialTypeId, setSpecialTypeId] = useState<string>(NONE_VALUE)
   const [venueId, setVenueId] = useState<string>(NONE_VALUE)
   const [specialTypes, setSpecialTypes] = useState<SpecialServiceTypeRef[]>([])
@@ -151,9 +149,6 @@ export function EditSessionDialog({
           ? String(session.special_type_id)
           : NONE_VALUE
       setSpecialTypeId(existingSpecialTypeId)
-      setIsSantaCena(
-        session.special_type?.slug === "santa-cena" || Boolean(session.is_santa_cena)
-      )
 
       const existingVenueId =
         session.venue_id !== undefined &&
@@ -194,38 +189,6 @@ export function EditSessionDialog({
   const handleSpecialTypeChange = (value: string) => {
     hasSyncedLegacySantaCenaRef.current = true
     setSpecialTypeId(value)
-    if (value === NONE_VALUE) {
-      setIsSantaCena(false)
-      return
-    }
-    const selected =
-      specialTypes.find((t) => String(t.id) === value) ??
-      (session?.special_type && String(session.special_type.id) === value
-        ? session.special_type
-        : undefined)
-    setIsSantaCena(selected?.slug === "santa-cena")
-  }
-
-  const handleSantaCenaToggle = (checked: boolean) => {
-    hasSyncedLegacySantaCenaRef.current = true
-    setIsSantaCena(checked)
-    const santaCenaType = specialTypes.find((t) => t.slug === "santa-cena")
-    if (checked) {
-      if (santaCenaType) {
-        setSpecialTypeId(String(santaCenaType.id))
-      } else if (specialTypeId !== NONE_VALUE) {
-        setSpecialTypeId(NONE_VALUE)
-      }
-    } else {
-      const currentType =
-        specialTypes.find((t) => String(t.id) === specialTypeId) ??
-        (session?.special_type && String(session.special_type.id) === specialTypeId
-          ? session.special_type
-          : undefined)
-      if (currentType?.slug === "santa-cena") {
-        setSpecialTypeId(NONE_VALUE)
-      }
-    }
   }
 
   const extractConflictState = (error: any) => {
@@ -252,15 +215,13 @@ export function EditSessionDialog({
     const parsedAttendance =
       actualAttendance.trim() === "" ? undefined : parseInt(actualAttendance, 10)
 
-    const resolvedSpecialTypeId =
-      specialTypeId === NONE_VALUE ? (isSantaCena ? undefined : null) : specialTypeId
+    const resolvedSpecialTypeId = specialTypeId === NONE_VALUE ? null : specialTypeId
 
     const payload: UpdateSessionRequest = {
       ...times,
       status,
       venue_id: venueId === NONE_VALUE ? null : venueId,
       special_type_id: resolvedSpecialTypeId,
-      is_santa_cena: isSantaCena,
       actual_attendance:
         parsedAttendance !== undefined && !Number.isNaN(parsedAttendance)
           ? Math.max(0, parsedAttendance)
@@ -501,16 +462,6 @@ export function EditSessionDialog({
                 ))}
               </SelectContent>
             </Select>
-          </div>
-
-          <div className="flex items-center space-x-2">
-            <Switch
-              id="edit_is_santa_cena"
-              checked={isSantaCena}
-              onCheckedChange={handleSantaCenaToggle}
-              disabled={isSubmitting}
-            />
-            <Label htmlFor="edit_is_santa_cena">Es culto de Santa Cena</Label>
           </div>
 
           <div className="grid gap-2">

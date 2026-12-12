@@ -29,10 +29,12 @@ import type {
   CreateRecurringMeetingRequest,
   RecurrenceType,
   DayOfWeek,
+  SpecialServiceTypeRef,
   VenueRef,
 } from "../types"
 
 const EXTERNAL_VENUE_VALUE = "external"
+const NONE_SPECIAL_TYPE = "none"
 
 const RECURRENCE_TYPES: { value: RecurrenceType; label: string; hint: string }[] = [
   { value: "WEEKLY", label: "Semanal", hint: "Se repite cada semana en el día elegido" },
@@ -53,7 +55,7 @@ const DAYS_OF_WEEK: { value: DayOfWeek; label: string }[] = [
 
 export interface CreateServiceInitialSession {
   session_date: string // YYYY-MM-DD
-  is_santa_cena?: boolean
+  special_type_id?: string | null
   notes?: string
 }
 
@@ -90,11 +92,13 @@ export function CreateServiceDialog({
   const [formData, setFormData] = useState<CreateRecurringMeetingRequest>(getInitialFormState)
   const [venues, setVenues] = useState<VenueRef[]>([])
   const [loadingVenues, setLoadingVenues] = useState(false)
+  const [specialTypes, setSpecialTypes] = useState<SpecialServiceTypeRef[]>([])
+  const [loadingSpecialTypes, setLoadingSpecialTypes] = useState(false)
   const [venueSelection, setVenueSelection] = useState<string>("")
   const [sessionDate, setSessionDate] = useState<string>(
     defaultDate ? format(defaultDate, "yyyy-MM-dd") : format(new Date(), "yyyy-MM-dd")
   )
-  const [isSantaCena, setIsSantaCena] = useState(false)
+  const [specialTypeId, setSpecialTypeId] = useState<string>(NONE_SPECIAL_TYPE)
   const [sessionNotes, setSessionNotes] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
 
@@ -102,22 +106,41 @@ export function CreateServiceDialog({
     if (!open) return
 
     let active = true
-    const loadVenues = async () => {
+    const loadCatalogs = async () => {
       try {
         setLoadingVenues(true)
-        const res = await axiosInstance.get(API_ENDPOINTS.SETTINGS.VENUES + "?only_active=true")
+        setLoadingSpecialTypes(true)
+        const [venuesRes, specialTypesRes] = await Promise.allSettled([
+          axiosInstance.get(API_ENDPOINTS.SETTINGS.VENUES + "?only_active=true"),
+          axiosInstance.get(API_ENDPOINTS.SETTINGS.SPECIAL_SERVICE_TYPES + "?only_active=true"),
+        ])
         if (!active) return
-        const raw = res.data?.data ?? res.data
-        const list = Array.isArray(raw) ? raw : Array.isArray(raw?.venues) ? raw.venues : []
-        setVenues(list)
+
+        if (venuesRes.status === "fulfilled") {
+          const raw = venuesRes.value.data?.data ?? venuesRes.value.data
+          const list = Array.isArray(raw) ? raw : Array.isArray(raw?.venues) ? raw.venues : []
+          setVenues(list)
+        }
+        if (specialTypesRes.status === "fulfilled") {
+          const raw = specialTypesRes.value.data?.data ?? specialTypesRes.value.data
+          const list = Array.isArray(raw)
+            ? raw
+            : Array.isArray(raw?.special_service_types)
+              ? raw.special_service_types
+              : []
+          setSpecialTypes(list)
+        }
       } catch (err) {
-        console.error("Error al cargar espacios:", err)
+        console.error("Error al cargar catálogos de servicio:", err)
       } finally {
-        if (active) setLoadingVenues(false)
+        if (active) {
+          setLoadingVenues(false)
+          setLoadingSpecialTypes(false)
+        }
       }
     }
 
-    loadVenues()
+    void loadCatalogs()
     return () => {
       active = false
     }
@@ -149,7 +172,7 @@ export function CreateServiceDialog({
     setFormData(getInitialFormState())
     setVenueSelection("")
     setSessionDate(defaultDate ? format(defaultDate, "yyyy-MM-dd") : format(new Date(), "yyyy-MM-dd"))
-    setIsSantaCena(false)
+    setSpecialTypeId(NONE_SPECIAL_TYPE)
     setSessionNotes("")
   }
 
@@ -196,7 +219,7 @@ export function CreateServiceDialog({
         initialSession: isCustom
           ? {
               session_date: sessionDate,
-              is_santa_cena: isSantaCena,
+              special_type_id: specialTypeId === NONE_SPECIAL_TYPE ? null : specialTypeId,
               notes: sessionNotes.trim() || undefined,
             }
           : undefined,
@@ -410,14 +433,37 @@ export function CreateServiceDialog({
               <p className="text-xs text-muted-foreground">
                 Se creará la reunión y se agendará automáticamente en la fecha seleccionada. Si luego necesitas agregar más fechas, podrás hacerlo desde &ldquo;Apartar fechas&rdquo;.
               </p>
-              <div className="flex items-center space-x-2">
-                <Switch
-                  id="create_is_santa_cena"
-                  checked={isSantaCena}
-                  onCheckedChange={setIsSantaCena}
-                  disabled={isSubmitting}
-                />
-                <Label htmlFor="create_is_santa_cena">Es culto de Santa Cena</Label>
+              <div className="grid gap-1.5">
+                <Label htmlFor="create_special_type">Enfoque / Culto Especial</Label>
+                <Select
+                  value={specialTypeId}
+                  onValueChange={setSpecialTypeId}
+                  disabled={loadingSpecialTypes || isSubmitting}
+                >
+                  <SelectTrigger id="create_special_type">
+                    <SelectValue
+                      placeholder={
+                        loadingSpecialTypes ? "Cargando tipos..." : "Ninguno (Culto regular)"
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE_SPECIAL_TYPE}>Ninguno (Culto regular)</SelectItem>
+                    {specialTypes.map((type) => (
+                      <SelectItem key={String(type.id)} value={String(type.id)}>
+                        <span className="inline-flex items-center gap-2">
+                          {type.badge_color && (
+                            <span
+                              className="inline-block h-2.5 w-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: type.badge_color }}
+                            />
+                          )}
+                          <span>{type.name}</span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="grid gap-1.5">
                 <Label htmlFor="session_notes">Notas de la sesión (opcional)</Label>

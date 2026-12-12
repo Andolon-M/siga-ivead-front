@@ -394,8 +394,13 @@ export const settingsService = {
   },
 
   async createMinistryRole(data: CreateMinistryRoleRequest): Promise<MinistryRoleItem> {
-    const payload = {
-      ministry_id: String(data.ministry_id),
+    const payload: CreateMinistryRoleRequest = {
+      ministry_id:
+        data.ministry_id !== null &&
+        data.ministry_id !== undefined &&
+        String(data.ministry_id).trim() !== ""
+          ? String(data.ministry_id)
+          : null,
       name: data.name.trim(),
       description:
         data.description !== undefined && data.description !== null && data.description.trim() !== ""
@@ -418,7 +423,12 @@ export const settingsService = {
   ): Promise<MinistryRoleItem> {
     const payload: Record<string, unknown> = {}
 
-    if (data.ministry_id !== undefined) payload.ministry_id = String(data.ministry_id)
+    if (data.ministry_id !== undefined) {
+      payload.ministry_id =
+        data.ministry_id !== null && String(data.ministry_id).trim() !== ""
+          ? String(data.ministry_id)
+          : null
+    }
     if (data.name !== undefined) payload.name = data.name.trim()
     if (data.description !== undefined) {
       payload.description =

@@ -41,7 +41,7 @@ import { Switch } from "@/shared/components/ui/switch"
 import { Textarea } from "@/shared/components/ui/textarea"
 import { usePermission } from "@/shared/hooks/use-permission"
 import { settingsService } from "@/modules/settings/services/settings.service"
-import type { NotificationTemplateMapping } from "@/modules/settings/types"
+import type { AvailableMetaTemplate } from "@/modules/settings/types"
 import { calendarService } from "../services/calendar.service"
 import {
   AUDIENCE_TARGET_TYPE_LABELS,
@@ -84,6 +84,9 @@ const STATUS_OPTIONS: CalendarEventStatus[] = [
   "CANCELADO",
 ]
 
+// Al crear solo tiene sentido iniciar como borrador o publicado
+const CREATE_STATUS_OPTIONS: CalendarEventStatus[] = ["PLANIFICADO", "ACTIVO"]
+
 const VISIBILITY_OPTIONS: CalendarVisibility[] = ["RESTRINGIDA", "PUBLICA"]
 
 const MEMBER_STATUS_OPTIONS = ["ACTIVO", "ASISTENTE", "VISITANTE", "INACTIVO"] as const
@@ -125,6 +128,7 @@ export interface InternalMeetingFormDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   entry?: CalendarEntry | null
+  defaultMinistryId?: string | null
   onSuccess?: (savedEntry: CalendarEntry) => void
 }
 
@@ -159,12 +163,12 @@ export function InternalMeetingFormDialog({
   open,
   onOpenChange,
   entry,
+  defaultMinistryId,
   onSuccess,
 }: InternalMeetingFormDialogProps) {
   const isEditing = Boolean(entry)
   const canManageAll = usePermission("calendar", "manage_all")
   const canManageMinistry = usePermission("calendar", "manage_ministry")
-  const canReadSettings = usePermission("settings", "read")
   const isMinistryRequired = !canManageAll && canManageMinistry
 
   // Catálogos
@@ -207,7 +211,7 @@ export function InternalMeetingFormDialog({
   const [customOffsetValue, setCustomOffsetValue] = useState("48")
   const [customOffsetUnit, setCustomOffsetUnit] = useState<"hours" | "minutes">("hours")
   const [customNotificationKey, setCustomNotificationKey] = useState("CALENDAR_REMINDER_24H")
-  const [availableTemplates, setAvailableTemplates] = useState<NotificationTemplateMapping[]>([])
+  const [metaTemplates, setMetaTemplates] = useState<AvailableMetaTemplate[]>([])
 
   // Validación y envío
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -243,12 +247,15 @@ export function InternalMeetingFormDialog({
           setMinistryId(meta.manageable_ministry_ids[0])
         }
 
-        if (canReadSettings) {
-          try {
-            const templates = await settingsService.getNotificationTemplates(true)
-            if (active) setAvailableTemplates(templates)
-          } catch {
-            // Silencioso si no hay acceso o no hay plantillas aún
+        // Plantillas reales aprobadas en Meta (consulta en vivo, falla en silencio)
+        const templates = await settingsService.getAvailableMetaTemplates()
+        if (active) {
+          const approved = templates.filter(
+            (t) => (t.status ?? "APPROVED").toUpperCase() === "APPROVED"
+          )
+          setMetaTemplates(approved)
+          if (approved.some((t) => t.name === "recordatorio_reunion")) {
+            setCustomNotificationKey("recordatorio_reunion")
           }
         }
       } catch (err) {
@@ -262,7 +269,7 @@ export function InternalMeetingFormDialog({
     return () => {
       active = false
     }
-  }, [open, entry, isMinistryRequired, canReadSettings])
+  }, [open, entry, isMinistryRequired])
 
   // Inicializar valores del formulario cuando cambia `open` o `entry`
   useEffect(() => {
@@ -366,7 +373,7 @@ export function InternalMeetingFormDialog({
       setExternalLocation("")
       setBlockingLevel("INFORMATIVO")
       setExpectedAttendees("")
-      setMinistryId(NO_MINISTRY_VALUE)
+      setMinistryId(defaultMinistryId ? String(defaultMinistryId) : NO_MINISTRY_VALUE)
       setVisibility("RESTRINGIDA")
       setStatus("ACTIVO")
       setAudienceRules([])
@@ -1096,7 +1103,7 @@ export function InternalMeetingFormDialog({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {STATUS_OPTIONS.map((st) => (
+                    {(isEditing ? STATUS_OPTIONS : CREATE_STATUS_OPTIONS).map((st) => (
                       <SelectItem key={st} value={st}>
                         {CALENDAR_STATUS_LABELS[st]}
                       </SelectItem>
@@ -1421,8 +1428,8 @@ export function InternalMeetingFormDialog({
                 <p className="text-xs font-medium text-muted-foreground">
                   Añadir recordatorio personalizado (opcional)
                 </p>
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-                  <div className="sm:col-span-3 space-y-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1 min-w-0">
                     <Label className="text-xs">Anticipación</Label>
                     <Input
                       type="number"
@@ -1434,7 +1441,7 @@ export function InternalMeetingFormDialog({
                       placeholder="48"
                     />
                   </div>
-                  <div className="sm:col-span-3 space-y-1">
+                  <div className="space-y-1 min-w-0">
                     <Label className="text-xs">Unidad</Label>
                     <Select
                       value={customOffsetUnit}
@@ -1452,14 +1459,12 @@ export function InternalMeetingFormDialog({
                       </SelectContent>
                     </Select>
                   </div>
-                  <div className="sm:col-span-4 space-y-1">
-                    <Label className="text-xs">Clave de plantilla</Label>
-                    {availableTemplates.length > 0 ? (
+                  <div className="sm:col-span-2 space-y-1 min-w-0">
+                    <Label className="text-xs">Plantilla de WhatsApp (Meta)</Label>
+                    {metaTemplates.length > 0 ? (
                       <Select
                         value={
-                          availableTemplates.some(
-                            (t) => t.notification_key === customNotificationKey
-                          )
+                          metaTemplates.some((t) => t.name === customNotificationKey)
                             ? customNotificationKey
                             : "__CUSTOM__"
                         }
@@ -1468,13 +1473,13 @@ export function InternalMeetingFormDialog({
                         }}
                         disabled={submitting}
                       >
-                        <SelectTrigger>
+                        <SelectTrigger className="w-full min-w-0 [&>span]:truncate">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {availableTemplates.map((tpl) => (
-                            <SelectItem key={tpl.id} value={tpl.notification_key}>
-                              {tpl.display_name} ({tpl.notification_key})
+                          {metaTemplates.map((tpl) => (
+                            <SelectItem key={tpl.id} value={tpl.name}>
+                              {tpl.name}
                             </SelectItem>
                           ))}
                           <SelectItem value="__CUSTOM__">Escribir otra clave...</SelectItem>
@@ -1486,17 +1491,17 @@ export function InternalMeetingFormDialog({
                         onChange={(e) =>
                           setCustomNotificationKey(e.target.value.toUpperCase())
                         }
-                        placeholder="CALENDAR_REMINDER_24H"
+                        placeholder="nombre_plantilla_meta"
                         className="font-mono text-xs"
                         disabled={submitting}
                       />
                     )}
                   </div>
-                  <div className="sm:col-span-2">
+                  <div className="sm:col-span-2 flex justify-end">
                     <Button
                       type="button"
                       variant="secondary"
-                      className="w-full"
+                      className="shrink-0"
                       disabled={
                         submitting ||
                         customOffsetValue.trim() === "" ||
@@ -1510,16 +1515,14 @@ export function InternalMeetingFormDialog({
                   </div>
                 </div>
 
-                {availableTemplates.length > 0 &&
-                  !availableTemplates.some(
-                    (t) => t.notification_key === customNotificationKey
-                  ) && (
+                {metaTemplates.length > 0 &&
+                  !metaTemplates.some((t) => t.name === customNotificationKey) && (
                     <Input
                       value={customNotificationKey}
                       onChange={(e) =>
                         setCustomNotificationKey(e.target.value.toUpperCase())
                       }
-                      placeholder="Escribe la clave de plantilla (ej: CALENDAR_REMINDER_48H)"
+                      placeholder="Escribe el nombre exacto de la plantilla en Meta"
                       className="font-mono text-xs bg-background"
                       disabled={submitting}
                     />

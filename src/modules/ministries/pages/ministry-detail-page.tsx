@@ -20,6 +20,9 @@ import {
   Loader2,
 } from "lucide-react"
 import { ministriesService } from "../services/ministries.service"
+import { usePermission } from "@/shared/hooks/use-permission"
+import { InternalMeetingFormDialog } from "@/modules/calendar/components/internal-meeting-form-dialog"
+import { CalendarPlus } from "lucide-react"
 import { useMinistryMembers } from "../hooks/use-ministry-members"
 import { AddMemberDialog } from "../components/add-member-dialog"
 import { MinistryMembersTable } from "../components/ministry-members-table"
@@ -33,6 +36,10 @@ export function MinistryDetailPage() {
   const [ministry, setMinistry] = useState<Ministry | null>(null)
   const [isLoadingMinistry, setIsLoadingMinistry] = useState(true)
   const [isAddMemberOpen, setIsAddMemberOpen] = useState(false)
+  const [isMeetingDialogOpen, setIsMeetingDialogOpen] = useState(false)
+  const canManageAll = usePermission("calendar", "manage_all")
+  const canManageMinistry = usePermission("calendar", "manage_ministry")
+  const canCreateMeeting = canManageAll || canManageMinistry
   const [currentPage, setCurrentPage] = useState(1)
 
   // Filtros para miembros
@@ -142,10 +149,22 @@ export function MinistryDetailPage() {
             <p className="text-muted-foreground">{ministry.description}</p>
           )}
         </div>
-        <Button onClick={() => setIsAddMemberOpen(true)} className="w-full sm:w-auto">
-          <Plus className="h-4 w-4 mr-2" />
-          Agregar Miembro
-        </Button>
+        <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+          {canCreateMeeting && (
+            <Button
+              variant="outline"
+              onClick={() => setIsMeetingDialogOpen(true)}
+              className="w-full sm:w-auto"
+            >
+              <CalendarPlus className="h-4 w-4 mr-2" />
+              Nueva reunión
+            </Button>
+          )}
+          <Button onClick={() => setIsAddMemberOpen(true)} className="w-full sm:w-auto">
+            <Plus className="h-4 w-4 mr-2" />
+            Agregar Miembro
+          </Button>
+        </div>
       </div>
 
       {/* Estadísticas del Ministerio */}
@@ -246,6 +265,13 @@ export function MinistryDetailPage() {
         onOpenChange={setIsAddMemberOpen}
         onSubmit={handleAddMember}
         ministryName={ministry.name}
+      />
+
+      {/* Nueva reunión interna del ministerio */}
+      <InternalMeetingFormDialog
+        open={isMeetingDialogOpen}
+        onOpenChange={setIsMeetingDialogOpen}
+        defaultMinistryId={ministry.id}
       />
     </div>
   )

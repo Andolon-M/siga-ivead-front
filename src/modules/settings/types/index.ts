@@ -125,7 +125,7 @@ export interface MinistryRoleSummaryMinistry {
 
 export interface MinistryRoleItem {
   id: string
-  ministry_id: string
+  ministry_id: string | null
   name: string
   description: string | null
   is_leader: boolean
@@ -140,7 +140,7 @@ export interface MinistryRoleItem {
 }
 
 export interface CreateMinistryRoleRequest {
-  ministry_id: string | number
+  ministry_id: string | null
   name: string
   description?: string | null
   is_leader?: boolean
@@ -148,7 +148,7 @@ export interface CreateMinistryRoleRequest {
 }
 
 export interface UpdateMinistryRoleRequest {
-  ministry_id?: string | number
+  ministry_id?: string | null
   name?: string
   description?: string | null
   is_leader?: boolean
