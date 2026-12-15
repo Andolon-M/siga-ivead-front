@@ -394,6 +394,7 @@ export function ActivityRemindersCard({
                   onChange={setSelectedTemplate}
                   contextVariables={contextVariables}
                   previewData={previewData}
+                  previewMediaUrl={imageMode === "custom" ? customMediaUrl : defaultImageUrl}
                   defaultNewTemplateName={defaultNewTemplateName}
                   contextLabel={contextLabel}
                   label="Plantilla de WhatsApp para este recordatorio"

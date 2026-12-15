@@ -61,11 +61,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
     const handleFocus = () => {
       if (authService.getToken()) {
-        authService.getMe().catch(() => {
-          setUser(null)
-          authService.clearAuth()
-          if (window.location.pathname !== "/login") {
-            navigate("/login", { replace: true })
+        authService.getMe().catch((error: any) => {
+          const status = error?.response?.status
+          if (status === 401 || status === 403) {
+            setUser(null)
+            authService.clearAuth()
+            if (window.location.pathname !== "/login") {
+              navigate("/login", { replace: true })
+            }
           }
         })
       }

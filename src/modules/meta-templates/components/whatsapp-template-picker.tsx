@@ -32,6 +32,7 @@ export interface WhatsAppTemplatePickerProps {
   onChange: (templateName: string) => void
   contextVariables?: TemplateContextVariable[]
   previewData?: Record<string, string>
+  previewMediaUrl?: string | null
   defaultNewTemplateName?: string
   contextLabel?: string
   label?: string
@@ -83,6 +84,7 @@ export function WhatsAppTemplatePicker({
   onChange,
   contextVariables,
   previewData,
+  previewMediaUrl,
   defaultNewTemplateName,
   contextLabel,
   label = "Plantilla de WhatsApp (Meta)",
@@ -336,9 +338,17 @@ export function WhatsAppTemplatePicker({
           </div>
           <div className="rounded-xl rounded-tl-none border bg-background p-3 shadow-xs space-y-1 text-xs">
             {headerComp && ["IMAGE", "VIDEO", "DOCUMENT"].includes(headerComp.format || "") ? (
-              <div className="rounded bg-muted px-2 py-3 text-center text-[11px] text-muted-foreground">
-                [Archivo {headerComp.format}]
-              </div>
+              headerComp.format === "IMAGE" && previewMediaUrl ? (
+                <img
+                  src={previewMediaUrl}
+                  alt="Vista previa del encabezado"
+                  className="w-full max-h-48 rounded-lg object-cover border"
+                />
+              ) : (
+                <div className="rounded bg-muted px-2 py-3 text-center text-[11px] text-muted-foreground">
+                  [{headerComp.format === "IMAGE" ? "Imagen" : headerComp.format === "VIDEO" ? "Video" : "Documento"} adjunto]
+                </div>
+              )
             ) : null}
             {previewHeader ? (
               <p className="font-semibold text-foreground">{previewHeader}</p>
