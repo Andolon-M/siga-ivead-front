@@ -164,11 +164,24 @@ export function WhatsAppTemplatePicker({
   const footerComp = selectedTemplate?.components?.find((c) => c.type === "FOOTER")
   const buttonsComp = selectedTemplate?.components?.find((c) => c.type === "BUTTONS")
 
+  const effectivePreviewData = useMemo(() => {
+    if (!previewData) return undefined
+    const mapping = selectedTemplate?.variable_mapping
+    if (!mapping) return previewData
+    const merged: Record<string, string> = { ...previewData }
+    for (const [slot, varName] of Object.entries(mapping)) {
+      if (previewData[varName]) {
+        merged[slot] = previewData[varName]
+      }
+    }
+    return merged
+  }, [previewData, selectedTemplate?.variable_mapping])
+
   const previewHeader =
     headerComp?.format === "TEXT"
-      ? renderTemplateText(headerComp.text, headerComp.example, previewData)
+      ? renderTemplateText(headerComp.text, headerComp.example, effectivePreviewData)
       : null
-  const previewBody = renderTemplateText(bodyComp?.text, bodyComp?.example, previewData)
+  const previewBody = renderTemplateText(bodyComp?.text, bodyComp?.example, effectivePreviewData)
 
   return (
     <div className="space-y-2.5">

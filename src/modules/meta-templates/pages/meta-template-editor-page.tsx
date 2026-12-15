@@ -30,6 +30,7 @@ import {
   buildUpdatePayload,
   createEmptyTemplateFormState,
   createTemplateFormStateFromTemplate,
+  extractTemplateVariables,
   sanitizeTemplateName,
   validateTemplateFormState,
   type MetaTemplateFormState,
@@ -115,6 +116,15 @@ export function MetaTemplateEditorPage() {
   const [serverError, setServerError] = useState<string | null>(null)
   const [localMediaPreviewUrl, setLocalMediaPreviewUrl] = useState<string | null>(null)
   const [previewImgFailed, setPreviewImgFailed] = useState(false)
+  const [positionalMapping, setPositionalMapping] = useState<Record<string, string>>(() => {
+    const initial: Record<string, string> = {}
+    for (const v of routeState.contextVariables ?? []) {
+      if (v.positionalIndex) {
+        initial[String(v.positionalIndex)] = v.name
+      }
+    }
+    return initial
+  })
 
   useEffect(() => {
     if (!id) {
@@ -131,6 +141,9 @@ export function MetaTemplateEditorPage() {
         if (!active) return
         setExistingTemplate(tpl)
         setForm(createTemplateFormStateFromTemplate(tpl))
+        if (tpl.variable_mapping && Object.keys(tpl.variable_mapping).length > 0) {
+          setPositionalMapping(tpl.variable_mapping)
+        }
       } catch (err: any) {
         if (!active) return
         setLoadError(
@@ -172,11 +185,33 @@ export function MetaTemplateEditorPage() {
 
     try {
       setSubmitting(true)
+      const bodyText = form.components.find((c) => c.type === "BODY")?.text
+      const usedPositionalSlots = extractTemplateVariables(bodyText).positional
+      let variableMappingPayload: Record<string, string> | undefined
+      if (form.parameterFormat === "POSITIONAL" && usedPositionalSlots.length > 0) {
+        const filtered: Record<string, string> = {}
+        for (const slot of usedPositionalSlots) {
+          const mapped = positionalMapping[String(slot)]
+          if (mapped) {
+            filtered[String(slot)] = mapped
+          }
+        }
+        if (Object.keys(filtered).length > 0) {
+          variableMappingPayload = filtered
+        }
+      }
+
       if (isEdit && id) {
-        await metaTemplatesService.updateTemplate(id, buildUpdatePayload(form))
+        await metaTemplatesService.updateTemplate(id, {
+          ...buildUpdatePayload(form),
+          ...(variableMappingPayload ? { variable_mapping: variableMappingPayload } : {}),
+        })
         toast.success("Plantilla actualizada y enviada a revisión en Meta")
       } else {
-        await metaTemplatesService.createTemplate(buildCreatePayload(form))
+        await metaTemplatesService.createTemplate({
+          ...buildCreatePayload(form),
+          ...(variableMappingPayload ? { variable_mapping: variableMappingPayload } : {}),
+        })
         toast.success("Plantilla enviada a Meta para aprobación")
       }
       goBack()
@@ -216,13 +251,26 @@ export function MetaTemplateEditorPage() {
     setPreviewImgFailed(false)
   }, [resolvedPreviewImageUrl])
 
+  const effectivePreviewData = useMemo(() => {
+    const base = routeState.previewData
+    if (!base) return undefined
+    if (form.parameterFormat !== "POSITIONAL") return base
+    const merged: Record<string, string> = { ...base }
+    for (const [slot, varName] of Object.entries(positionalMapping)) {
+      if (base[varName]) {
+        merged[slot] = base[varName]
+      }
+    }
+    return merged
+  }, [routeState.previewData, form.parameterFormat, positionalMapping])
+
   const previewHeaderText =
     headerComp?.format === "TEXT"
       ? renderLivePreviewText(
           headerComp.text,
           headerComp.example?.header_text ?? [],
           headerComp.example?.header_text_named_params ?? [],
-          routeState.previewData
+          effectivePreviewData
         )
       : null
 
@@ -230,7 +278,7 @@ export function MetaTemplateEditorPage() {
     bodyComp?.text,
     bodyComp?.example?.body_text?.[0] ?? [],
     bodyComp?.example?.body_text_named_params ?? [],
-    routeState.previewData
+    effectivePreviewData
   )
 
   if (loadingTemplate) {
@@ -419,7 +467,9 @@ export function MetaTemplateEditorPage() {
             value={form.components}
             parameterFormat={form.parameterFormat}
             contextVariables={routeState.contextVariables}
-            previewData={routeState.previewData}
+            previewData={effectivePreviewData}
+            positionalMapping={positionalMapping}
+            onPositionalMappingChange={setPositionalMapping}
             hideInlinePreview
             onLocalMediaPreviewChange={setLocalMediaPreviewUrl}
             onChange={(components) => setForm((current) => ({ ...current, components }))}

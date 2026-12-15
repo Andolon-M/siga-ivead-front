@@ -26,6 +26,7 @@ export interface MetaTemplate {
   status: MetaTemplateStatus
   parameter_format?: MetaParameterFormat
   components: MetaTemplateComponent[]
+  variable_mapping?: Record<string, string> | null
 }
 
 export interface MetaTemplatesListPayload {
@@ -81,11 +82,13 @@ export interface CreateMetaTemplateData {
   category: MetaTemplateCategory
   parameter_format?: MetaParameterFormat
   components: MetaTemplateComponentInput[]
+  variable_mapping?: Record<string, string> | null
 }
 
 export interface UpdateMetaTemplateData {
   category?: MetaTemplateCategory
   components?: MetaTemplateComponentInput[]
+  variable_mapping?: Record<string, string> | null
 }
 
 export interface MetaTemplateFilters {

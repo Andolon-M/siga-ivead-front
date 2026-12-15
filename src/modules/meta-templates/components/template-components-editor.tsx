@@ -26,6 +26,8 @@ interface TemplateComponentsEditorProps {
   onChange: (components: MetaTemplateComponentInput[]) => void
   contextVariables?: TemplateContextVariable[]
   previewData?: Record<string, string>
+  positionalMapping?: Record<string, string>
+  onPositionalMappingChange?: (next: Record<string, string>) => void
   hideInlinePreview?: boolean
   onLocalMediaPreviewChange?: (previewUrl: string | null) => void
 }
@@ -110,6 +112,8 @@ export function TemplateComponentsEditor({
   onChange,
   contextVariables,
   previewData,
+  positionalMapping,
+  onPositionalMappingChange,
   hideInlinePreview = false,
   onLocalMediaPreviewChange,
 }: TemplateComponentsEditorProps) {
@@ -184,7 +188,12 @@ export function TemplateComponentsEditor({
     )
   }
 
-  const insertBodyVariable = (token: string, defaultSample?: string, insertPos?: number) => {
+  const insertBodyVariable = (
+    token: string,
+    defaultSample?: string,
+    insertPos?: number,
+    mappedVarName?: string
+  ) => {
     const currentText = body?.text ?? ""
     const textarea = bodyTextareaRef.current
     let nextText = currentText
@@ -210,7 +219,7 @@ export function TemplateComponentsEditor({
       if (/^\d+$/.test(token)) {
         const idx = Number(token)
         const firstRow = [...(currentBody.example?.body_text?.[0] ?? [])]
-        if (!firstRow[idx - 1]?.trim()) {
+        if (!firstRow[idx - 1]?.trim() || mappedVarName) {
           firstRow[idx - 1] = defaultSample
           currentBody.example = {
             ...(currentBody.example ?? {}),
@@ -229,18 +238,54 @@ export function TemplateComponentsEditor({
       }
     }
 
+    if (
+      parameterFormat === "POSITIONAL" &&
+      /^\d+$/.test(token) &&
+      mappedVarName &&
+      onPositionalMappingChange
+    ) {
+      onPositionalMappingChange({
+        ...(positionalMapping ?? {}),
+        [token]: mappedVarName,
+      })
+    }
+
     onChange(upsertComponent(value, currentBody))
+  }
+
+  const getNextAvailablePositionalSlot = (): number => {
+    const used = new Set(bodyVars.positional)
+    let candidate = 1
+    while (used.has(candidate)) {
+      candidate += 1
+    }
+    return candidate
+  }
+
+  const resolvePositionalTokenForVar = (varName: string): { token: string; isAssigned: boolean } => {
+    const usedSet = new Set(bodyVars.positional)
+    // Si esta variable ya está asignada a un número presente en el texto, reutilizar ese número
+    if (positionalMapping) {
+      for (const [slot, mapped] of Object.entries(positionalMapping)) {
+        if (mapped === varName && usedSet.has(Number(slot))) {
+          return { token: slot, isAssigned: true }
+        }
+      }
+    }
+    // Si no está usada todavía, asignarle el siguiente número secuencial libre (sin saltos)
+    return { token: String(getNextAvailablePositionalSlot()), isAssigned: false }
   }
 
   const handleVariableDragStart = (
     event: DragEvent<HTMLElement>,
     token: string,
-    sample?: string
+    sample?: string,
+    varName?: string
   ) => {
     event.dataTransfer.setData("text/plain", `{{${token}}}`)
     event.dataTransfer.setData(
       "application/x-siga-template-var",
-      JSON.stringify({ token, sample: sample ?? "" })
+      JSON.stringify({ token, sample: sample ?? "", varName: varName ?? "" })
     )
     event.dataTransfer.effectAllowed = "copy"
   }
@@ -251,14 +296,18 @@ export function TemplateComponentsEditor({
     event.preventDefault()
     setIsDraggingOverBody(false)
     try {
-      const parsed = JSON.parse(customData) as { token?: string; sample?: string }
+      const parsed = JSON.parse(customData) as {
+        token?: string
+        sample?: string
+        varName?: string
+      }
       if (!parsed.token) return
       const textarea = bodyTextareaRef.current
       const pos =
         textarea && typeof textarea.selectionStart === "number"
           ? textarea.selectionStart
           : undefined
-      insertBodyVariable(parsed.token, parsed.sample || undefined, pos)
+      insertBodyVariable(parsed.token, parsed.sample || undefined, pos, parsed.varName || undefined)
       requestAnimationFrame(() => textarea?.focus())
     } catch {
       // Ignorar payload inválido
@@ -661,30 +710,37 @@ export function TemplateComponentsEditor({
         {hasContextVariables ? (
           <div className="flex flex-wrap items-center gap-1.5 rounded-md border bg-muted/20 p-2">
             {activeVariables.map((v) => {
-              const token =
+              const positionalInfo =
                 parameterFormat === "POSITIONAL"
-                  ? String(
-                      v.positionalIndex ??
-                        (bodyVars.positional.length > 0
-                          ? Math.max(...bodyVars.positional) + 1
-                          : 1)
-                    )
-                  : v.name
-              const sample = previewData?.[v.name] || previewData?.[token] || v.sample
-              if (parameterFormat === "POSITIONAL" && !v.positionalIndex) return null
+                  ? resolvePositionalTokenForVar(v.name)
+                  : null
+              const token = positionalInfo ? positionalInfo.token : v.name
+              const sample = previewData?.[v.name] || v.sample
               return (
                 <button
                   key={`${parameterFormat}-${v.name}`}
                   type="button"
                   draggable
-                  onDragStart={(e) => handleVariableDragStart(e, token, sample)}
-                  onClick={() => insertBodyVariable(token, sample)}
-                  title={`Arrastra o haz clic para insertar {{${token}}} (${sample})`}
-                  className="inline-flex items-center gap-1 rounded-full border bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-xs hover:border-primary hover:text-primary active:cursor-grabbing cursor-grab transition-colors"
+                  onDragStart={(e) => handleVariableDragStart(e, token, sample, v.name)}
+                  onClick={() => insertBodyVariable(token, sample, undefined, v.name)}
+                  title={
+                    parameterFormat === "POSITIONAL"
+                      ? `Arrastra o haz clic para insertar ${v.label} como {{${token}}} (${sample})`
+                      : `Arrastra o haz clic para insertar {{${token}}} (${sample})`
+                  }
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full border bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-xs hover:border-primary hover:text-primary active:cursor-grabbing cursor-grab transition-colors",
+                    positionalInfo?.isAssigned && "border-primary/40 bg-primary/5"
+                  )}
                 >
                   <GripVertical className="h-3 w-3 text-muted-foreground" />
                   <span>{v.label}</span>
-                  <code className="text-[10px] font-mono text-muted-foreground">
+                  <code
+                    className={cn(
+                      "text-[10px] font-mono",
+                      positionalInfo?.isAssigned ? "text-primary font-semibold" : "text-muted-foreground"
+                    )}
+                  >
                     {`{{${token}}}`}
                   </code>
                 </button>
@@ -753,21 +809,54 @@ export function TemplateComponentsEditor({
         {bodyVars.positional.length > 0 ? (
           <div className="space-y-2 pt-1">
             <Label className="text-xs font-medium text-muted-foreground">
-              Ejemplos obligatorios para Meta (variables en el cuerpo)
+              {hasContextVariables
+                ? "Asignación y ejemplos obligatorios para Meta (variables en el cuerpo)"
+                : "Ejemplos obligatorios para Meta (variables en el cuerpo)"}
             </Label>
             <div className="grid md:grid-cols-2 gap-2">
-              {bodyVars.positional.map((variableIndex) => (
-                <div key={`body-pos-${variableIndex}`} className="flex items-center gap-2">
-                  <Badge variant="secondary" className="font-mono shrink-0">
-                    {`{{${variableIndex}}}`}
-                  </Badge>
-                  <Input
-                    value={body?.example?.body_text?.[0]?.[variableIndex - 1] ?? ""}
-                    onChange={(event) => setBodyPositionalExample(variableIndex, event.target.value)}
-                    placeholder={`Ejemplo para {{${variableIndex}}}`}
-                  />
-                </div>
-              ))}
+              {bodyVars.positional.map((variableIndex) => {
+                const slotKey = String(variableIndex)
+                const assignedVar = positionalMapping?.[slotKey] ?? ""
+                return (
+                  <div key={`body-pos-${variableIndex}`} className="flex items-center gap-2">
+                    <Badge variant="secondary" className="font-mono shrink-0">
+                      {`{{${variableIndex}}}`}
+                    </Badge>
+                    {hasContextVariables && onPositionalMappingChange ? (
+                      <Select
+                        value={assignedVar || undefined}
+                        onValueChange={(newVarName) => {
+                          onPositionalMappingChange({
+                            ...(positionalMapping ?? {}),
+                            [slotKey]: newVarName,
+                          })
+                          const matchedVar = activeVariables.find((v) => v.name === newVarName)
+                          const nextSample = previewData?.[newVarName] || matchedVar?.sample
+                          if (nextSample) {
+                            setBodyPositionalExample(variableIndex, nextSample)
+                          }
+                        }}
+                      >
+                        <SelectTrigger className="w-[150px] shrink-0 h-9 text-xs">
+                          <SelectValue placeholder="Dato..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {activeVariables.map((v) => (
+                            <SelectItem key={`slot-${variableIndex}-${v.name}`} value={v.name}>
+                              {v.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ) : null}
+                    <Input
+                      value={body?.example?.body_text?.[0]?.[variableIndex - 1] ?? ""}
+                      onChange={(event) => setBodyPositionalExample(variableIndex, event.target.value)}
+                      placeholder={`Ejemplo para {{${variableIndex}}}`}
+                    />
+                  </div>
+                )
+              })}
             </div>
           </div>
         ) : null}
