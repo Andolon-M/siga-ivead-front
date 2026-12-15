@@ -480,6 +480,7 @@ export const eventsService = {
     configured_reminders: Array<{
       offset_minutes: number
       notification_key: string
+      media_url: string | null
       pending_count: number
       sent_count: number
       failed_count: number
@@ -510,7 +511,7 @@ export const eventsService = {
 
   async updateEventReminders(
     eventId: string | number,
-    reminders: Array<{ offset_minutes: number; notification_key: string }>
+    reminders: Array<{ offset_minutes: number; notification_key: string; media_url?: string | null }>
   ) {
     const response = await axiosInstance.put<ApiResponse<any>>(
       API_ENDPOINTS.EVENTS.REMINDERS(eventId),

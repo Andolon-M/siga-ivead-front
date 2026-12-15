@@ -24,6 +24,7 @@ export interface MetaTemplate {
   language: string
   category: MetaTemplateCategory
   status: MetaTemplateStatus
+  parameter_format?: MetaParameterFormat
   components: MetaTemplateComponent[]
 }
 

@@ -7,6 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/components/ui
 import { Badge } from "@/shared/components/ui/badge"
 import {
   ArrowLeft,
+  Bell,
   Plus,
   Calendar,
   Clock,
@@ -28,6 +29,7 @@ import { RolesTable } from "../components/roles-table"
 import { AssignMemberDialog } from "../components/assign-member-dialog"
 import { AssignmentsTable } from "../components/assignments-table"
 import { SessionSongsTab } from "../components/session-songs-tab"
+import { SessionRemindersTab } from "../components/session-reminders-tab"
 import { EditSessionDialog } from "../components/edit-session-dialog"
 import { extractDateOnly, formatTimeFromISO } from "@/shared/lib/date-utils"
 import { getApiErrorMessage } from "../lib/session-time.utils"
@@ -296,6 +298,12 @@ export function SessionDetailPage() {
           </TabsTrigger>
           <TabsTrigger value="assignments">Asignaciones</TabsTrigger>
           <TabsTrigger value="roles">Roles Requeridos</TabsTrigger>
+          {session.special_type || session.is_santa_cena ? (
+            <TabsTrigger value="reminders" className="gap-2">
+              <Bell className="h-4 w-4" />
+              Recordatorios
+            </TabsTrigger>
+          ) : null}
         </TabsList>
 
         <TabsContent value="songs" className="space-y-4">
@@ -305,6 +313,16 @@ export function SessionDetailPage() {
             sessionDate={formattedDate}
           />
         </TabsContent>
+
+        {session.special_type || session.is_santa_cena ? (
+          <TabsContent value="reminders" className="space-y-4">
+            <SessionRemindersTab
+              session={session}
+              formattedDate={formattedDate}
+              timeStr={timeStr}
+            />
+          </TabsContent>
+        ) : null}
 
         <TabsContent value="assignments" className="space-y-4">
           <div className="flex items-center justify-between">

@@ -838,7 +838,7 @@ export function SpecialServiceTypesTab({
                       )}
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      Se almacena automáticamente en MinIO y se usará como portada sugerida al crear cultos especiales de este tipo.
+                      Se usará como portada sugerida al crear cultos especiales de este tipo y como imagen en sus recordatorios automáticos.
                     </p>
                     {imageFile && (
                       <p className="text-xs text-primary font-medium truncate">

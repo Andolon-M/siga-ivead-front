@@ -1057,7 +1057,7 @@ export function ReportsPage() {
                 onChange={(e) => setEnvelopeFile(e.target.files?.[0] || null)}
               />
               <p className="text-[11px] text-muted-foreground">
-                Se guardará de forma segura en MinIO S3 y formará parte del anexo fotográfico del reporte semanal.
+                Se guardará de forma segura y formará parte del anexo fotográfico del reporte semanal.
               </p>
             </div>
           </div>

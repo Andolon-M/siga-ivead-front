@@ -23,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select"
+import { useLayoutHeader } from "@/shared/contexts/layout-header-context"
 import { TemplateComponentsEditor } from "../components/template-components-editor"
 import {
   buildCreatePayload,
@@ -91,6 +92,8 @@ function renderLivePreviewText(
 }
 
 export function MetaTemplateEditorPage() {
+  useLayoutHeader({ showSearch: false })
+
   const { id } = useParams<{ id: string }>()
   const isEdit = Boolean(id)
   const navigate = useNavigate()
@@ -236,8 +239,8 @@ export function MetaTemplateEditorPage() {
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Encabezado de la vista completa */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b pb-4">
+      {/* Encabezado fijo de la vista completa */}
+      <div className="sticky -top-4 lg:-top-6 z-20 -mx-4 lg:-mx-6 -mt-4 lg:-mt-6 px-4 lg:px-6 py-4 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85 border-b flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-start gap-3">
           <Button variant="outline" size="icon" onClick={goBack} title="Volver">
             <ArrowLeft className="h-4 w-4" />
@@ -250,6 +253,13 @@ export function MetaTemplateEditorPage() {
               {routeState.contextLabel ? (
                 <Badge variant="secondary" className="text-xs">
                   {routeState.contextLabel}
+                </Badge>
+              ) : null}
+              {isEdit ? (
+                <Badge variant="outline" className="text-xs font-normal">
+                  {form.parameterFormat === "NAMED"
+                    ? "Variables con nombre"
+                    : "Variables numéricas"}
                 </Badge>
               ) : null}
             </div>
@@ -271,7 +281,7 @@ export function MetaTemplateEditorPage() {
             ) : (
               <Save className="h-4 w-4 mr-2" />
             )}
-            {isEdit ? "Guardar cambios" : "Crear plantilla"}
+            Guardar
           </Button>
         </div>
       </div>
@@ -397,7 +407,7 @@ export function MetaTemplateEditorPage() {
         </div>
 
         {/* Columna derecha fija: Vista Previa tipo WhatsApp */}
-        <div className="xl:col-span-4 xl:sticky xl:top-6 space-y-4">
+        <div className="xl:col-span-4 xl:sticky xl:top-24 space-y-4">
           <Card className="overflow-hidden">
             <CardHeader className="bg-emerald-700 text-white py-3 px-4">
               <div className="flex items-center gap-2.5">
@@ -479,19 +489,6 @@ export function MetaTemplateEditorPage() {
                   <AlertDescription className="text-xs">{serverError}</AlertDescription>
                 </Alert>
               ) : null}
-
-              <Button
-                className="w-full"
-                onClick={handleSave}
-                disabled={submitting || Boolean(validationError)}
-              >
-                {submitting ? (
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                ) : (
-                  <Save className="h-4 w-4 mr-2" />
-                )}
-                {isEdit ? "Guardar cambios en Meta" : "Crear plantilla en Meta"}
-              </Button>
             </CardContent>
           </Card>
         </div>

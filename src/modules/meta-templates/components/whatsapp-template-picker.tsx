@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { Eye, Loader2, Pencil, Plus, RefreshCw } from "lucide-react"
+import { Check, ChevronsUpDown, Eye, Loader2, Pencil, Plus, RefreshCw } from "lucide-react"
 import { Badge } from "@/shared/components/ui/badge"
 import { Button } from "@/shared/components/ui/button"
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/shared/components/ui/command"
 import { Input } from "@/shared/components/ui/input"
 import { Label } from "@/shared/components/ui/label"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/shared/components/ui/select"
+import { Popover, PopoverContent, PopoverTrigger } from "@/shared/components/ui/popover"
+import { cn } from "@/shared/lib/utils"
 import { metaTemplatesService } from "../services/meta-templates.service"
 import type { MetaTemplate, TemplateContextVariable } from "../types"
 
@@ -95,6 +98,7 @@ export function WhatsAppTemplatePicker({
   const [templates, setTemplates] = useState<MetaTemplate[]>([])
   const [loading, setLoading] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
+  const [open, setOpen] = useState(false)
 
   const loadTemplates = useCallback(async () => {
     try {
@@ -188,7 +192,7 @@ export function WhatsAppTemplatePicker({
               onClick={handleOpenEditPage}
             >
               <Pencil className="h-3 w-3 mr-1" />
-              Editar
+              Editar plantilla
             </Button>
           ) : null}
           <Button
@@ -200,7 +204,7 @@ export function WhatsAppTemplatePicker({
             onClick={handleOpenCreatePage}
           >
             <Plus className="h-3 w-3 mr-1" />
-            Nueva
+            Nueva plantilla
           </Button>
         </div>
       </div>
@@ -214,38 +218,101 @@ export function WhatsAppTemplatePicker({
           disabled={disabled}
         />
       ) : (
-        <Select
-          value={value || (allowEmpty ? NONE_VALUE : "")}
-          onValueChange={(next) => onChange(next === NONE_VALUE ? "" : next)}
-          disabled={disabled || loading}
-        >
-          <SelectTrigger className="w-full min-w-0 [&>span]:truncate">
-            {loading ? (
-              <span className="inline-flex items-center gap-2 text-muted-foreground text-xs">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Cargando plantillas de Meta...
-              </span>
-            ) : (
-              <SelectValue placeholder={placeholder} />
-            )}
-          </SelectTrigger>
-          <SelectContent>
-            {allowEmpty ? <SelectItem value={NONE_VALUE}>{emptyLabel}</SelectItem> : null}
-            {value && !templates.some((t) => t.name === value) ? (
-              <SelectItem value={value}>{value} (personalizada)</SelectItem>
-            ) : null}
-            {templates.map((tpl) => (
-              <SelectItem key={tpl.id} value={tpl.name}>
-                <span className="inline-flex items-center gap-2">
-                  <span className="font-mono text-xs">{tpl.name}</span>
-                  <span className="text-[10px] text-muted-foreground">
-                    ({STATUS_LABELS[tpl.status] ?? tpl.status})
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              role="combobox"
+              aria-expanded={open}
+              disabled={disabled || loading}
+              className="w-full justify-between font-normal h-9 px-3"
+            >
+              {loading ? (
+                <span className="inline-flex items-center gap-2 text-muted-foreground text-xs">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Cargando plantillas de Meta...
+                </span>
+              ) : selectedTemplate ? (
+                <span className="inline-flex items-center gap-2 truncate">
+                  <span className="font-mono text-xs truncate">{selectedTemplate.name}</span>
+                  <span className="text-[10px] text-muted-foreground shrink-0">
+                    ({STATUS_LABELS[selectedTemplate.status] ?? selectedTemplate.status})
                   </span>
                 </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+              ) : value ? (
+                <span className="font-mono text-xs truncate">{value} (personalizada)</span>
+              ) : (
+                <span className="text-muted-foreground text-xs truncate">
+                  {allowEmpty ? emptyLabel : placeholder}
+                </span>
+              )}
+              <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+            <Command>
+              <CommandInput placeholder="Buscar plantilla por nombre..." />
+              <CommandList>
+                <CommandEmpty>No se encontraron plantillas.</CommandEmpty>
+                <CommandGroup>
+                  {allowEmpty ? (
+                    <CommandItem
+                      value={`${NONE_VALUE} ${emptyLabel}`}
+                      onSelect={() => {
+                        onChange("")
+                        setOpen(false)
+                      }}
+                    >
+                      <Check
+                        className={cn("mr-2 h-4 w-4", !value ? "opacity-100" : "opacity-0")}
+                      />
+                      <span className="text-xs text-muted-foreground">{emptyLabel}</span>
+                    </CommandItem>
+                  ) : null}
+                  {value && !templates.some((t) => t.name === value) ? (
+                    <CommandItem
+                      value={value}
+                      onSelect={() => {
+                        onChange(value)
+                        setOpen(false)
+                      }}
+                    >
+                      <Check className="mr-2 h-4 w-4 opacity-100" />
+                      <span className="font-mono text-xs">{value} (personalizada)</span>
+                    </CommandItem>
+                  ) : null}
+                  {templates.map((tpl) => {
+                    const statusText = STATUS_LABELS[tpl.status] ?? tpl.status
+                    return (
+                      <CommandItem
+                        key={tpl.id}
+                        value={`${tpl.name} ${statusText}`}
+                        onSelect={() => {
+                          onChange(tpl.name)
+                          setOpen(false)
+                        }}
+                      >
+                        <Check
+                          className={cn(
+                            "mr-2 h-4 w-4 shrink-0",
+                            value === tpl.name ? "opacity-100" : "opacity-0"
+                          )}
+                        />
+                        <span className="inline-flex items-center gap-2 min-w-0">
+                          <span className="font-mono text-xs truncate">{tpl.name}</span>
+                          <span className="text-[10px] text-muted-foreground shrink-0">
+                            ({statusText})
+                          </span>
+                        </span>
+                      </CommandItem>
+                    )
+                  })}
+                </CommandGroup>
+              </CommandList>
+            </Command>
+          </PopoverContent>
+        </Popover>
       )}
 
       {/* Vista previa en vivo con los datos reales del registro */}

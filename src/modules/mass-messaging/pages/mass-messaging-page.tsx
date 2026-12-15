@@ -84,7 +84,7 @@ export function MassMessagingPage() {
       const result = await massMessagingService.uploadMedia(file)
       setMediaUrl(result.url)
     } catch (err: any) {
-      setMediaUploadError(err?.response?.data?.message || err?.message || "Error al subir la imagen a MinIO")
+      setMediaUploadError(err?.response?.data?.message || err?.message || "Error al subir la imagen")
     } finally {
       setIsUploadingMedia(false)
     }

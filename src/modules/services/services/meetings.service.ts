@@ -248,6 +248,38 @@ export const meetingsService = {
     return response.data.data
   },
 
+  async getSessionReminders(sessionId: string): Promise<{
+    session_id: string
+    entry_id: string | null
+    default_image_url: string | null
+    configured_reminders: Array<{
+      offset_minutes: number
+      notification_key: string
+      media_url: string | null
+      pending_count: number
+      sent_count: number
+      failed_count: number
+      total_logs: number
+      last_sent_at: string | null
+    }>
+  }> {
+    const response = await axiosInstance.get<ApiResponse<any>>(
+      API_ENDPOINTS.MEETINGS.SESSIONS.REMINDERS(sessionId)
+    )
+    return response.data.data
+  },
+
+  async updateSessionReminders(
+    sessionId: string,
+    reminders: Array<{ offset_minutes: number; notification_key: string; media_url?: string | null }>
+  ) {
+    const response = await axiosInstance.put<ApiResponse<any>>(
+      API_ENDPOINTS.MEETINGS.SESSIONS.REMINDERS(sessionId),
+      { reminders }
+    )
+    return response.data.data
+  },
+
   // ========== Asignaciones ==========
 
   async getSessionAssignments(sessionId: string): Promise<AssignmentsListResponse> {

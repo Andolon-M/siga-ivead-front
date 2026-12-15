@@ -97,11 +97,18 @@ export function createTemplateFormStateFromTemplate(template: MetaTemplate): Met
     )
   })
 
+  const detectedFormat: MetaParameterFormat =
+    template.parameter_format === "NAMED" || template.parameter_format === "POSITIONAL"
+      ? template.parameter_format
+      : hasNamed
+        ? "NAMED"
+        : "POSITIONAL"
+
   return {
     name: template.name,
     language: template.language,
     category: template.category,
-    parameterFormat: hasNamed ? "NAMED" : "POSITIONAL",
+    parameterFormat: detectedFormat,
     components: mappedComponents,
   }
 }
@@ -144,10 +151,7 @@ export function validateTemplateFormState(form: MetaTemplateFormState, isEdit = 
 
   const header = form.components.find((component) => component.type === "HEADER")
   if (header) {
-    if (header.format === "TEXT") {
-      if (!header.text?.trim()) {
-        return "Si HEADER es de tipo TEXT, debes ingresar el texto del encabezado"
-      }
+    if (header.format === "TEXT" && header.text?.trim()) {
       const vars = extractTemplateVariables(header.text)
       if (vars.invalid.length > 0) {
         return `Variable inválida en HEADER: {{${vars.invalid[0]}}}`
@@ -171,10 +175,6 @@ export function validateTemplateFormState(form: MetaTemplateFormState, isEdit = 
         if (!found) {
           return `Ingresa un valor de ejemplo para la variable {{${paramName}}} del HEADER`
         }
-      }
-    } else if (["IMAGE", "VIDEO", "DOCUMENT"].includes(header.format || "")) {
-      if (!header.example?.header_handle?.[0]?.trim()) {
-        return `Debes subir un archivo de ejemplo para el HEADER tipo ${header.format}`
       }
     }
   }
@@ -236,7 +236,21 @@ function normalizeComponentsForMeta(components: MetaTemplateComponentInput[]): {
   let hasNamed = false
   let hasPositional = false
 
-  const normalized = components.map((component) => {
+  const effectiveComponents = components.filter((component) => {
+    if (component.type === "HEADER") {
+      if (component.format === "TEXT") return Boolean(component.text?.trim())
+      if (["IMAGE", "VIDEO", "DOCUMENT"].includes(component.format || "")) {
+        return Boolean(component.example?.header_handle?.[0]?.trim())
+      }
+      return false
+    }
+    if (component.type === "FOOTER") {
+      return Boolean(component.text?.trim())
+    }
+    return true
+  })
+
+  const normalized = effectiveComponents.map((component) => {
     const vars = extractTemplateVariables(component.text)
     if (vars.named.length > 0) hasNamed = true
     if (vars.positional.length > 0) hasPositional = true

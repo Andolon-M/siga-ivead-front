@@ -1,5 +1,5 @@
-import { useRef, useState, type DragEvent } from "react"
-import { CheckCircle2, Eye, GripVertical, Loader2, Plus, Trash2, Upload, Variable } from "lucide-react"
+import { useEffect, useRef, useState, type DragEvent } from "react"
+import { CheckCircle2, Eye, GripVertical, Loader2, Plus, Trash2, Upload } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/shared/components/ui/badge"
 import { Button } from "@/shared/components/ui/button"
@@ -57,16 +57,6 @@ const HEADER_FORMAT_LABELS: Record<string, string> = {
   DOCUMENT: "Documento",
 }
 
-const DEFAULT_CONTEXT_VARIABLES: TemplateContextVariable[] = [
-  { name: "user_name", label: "Nombre", sample: "Juan", positionalIndex: 1 },
-  { name: "title", label: "Actividad / Evento", sample: "Culto Misionero", positionalIndex: 2 },
-  { name: "date_time", label: "Fecha y hora", sample: "domingo 20 de diciembre a las 9:00 a. m.", positionalIndex: 3 },
-  { name: "location", label: "Lugar", sample: "Templo Principal", positionalIndex: 4 },
-  { name: "date", label: "Solo fecha", sample: "domingo 20 de diciembre" },
-  { name: "time", label: "Solo hora", sample: "9:00 a. m." },
-  { name: "ministry_name", label: "Ministerio", sample: "Alabanza" },
-]
-
 const MEDIA_ACCEPT_BY_FORMAT: Record<string, string> = {
   IMAGE: "image/jpeg,image/png",
   VIDEO: "video/mp4",
@@ -123,32 +113,46 @@ export function TemplateComponentsEditor({
 }: TemplateComponentsEditorProps) {
   const bodyTextareaRef = useRef<HTMLTextAreaElement | null>(null)
   const headerInputRef = useRef<HTMLInputElement | null>(null)
+  const footerInputRef = useRef<HTMLInputElement | null>(null)
+  const mediaFileInputRef = useRef<HTMLInputElement | null>(null)
   const [customVarName, setCustomVarName] = useState("")
   const [uploadingMedia, setUploadingMedia] = useState(false)
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null)
   const [isDraggingOverBody, setIsDraggingOverBody] = useState(false)
   const [isDraggingOverHeader, setIsDraggingOverHeader] = useState(false)
 
-  const activeVariables =
-    contextVariables && contextVariables.length > 0
-      ? contextVariables
-      : DEFAULT_CONTEXT_VARIABLES
+  const hasContextVariables = Boolean(contextVariables && contextVariables.length > 0)
+  const activeVariables = hasContextVariables ? contextVariables! : []
 
   const body = value.find((item) => item.type === "BODY")
   const header = value.find((item) => item.type === "HEADER")
   const footer = value.find((item) => item.type === "FOOTER")
   const buttons = value.find((item) => item.type === "BUTTONS")
 
-  const headerEnabled = Boolean(header)
-  const footerEnabled = Boolean(footer)
+  const [selectedHeaderFormat, setSelectedHeaderFormat] = useState<MetaTemplateHeaderFormat>(
+    header?.format ?? "TEXT"
+  )
+
+  useEffect(() => {
+    if (header?.format) {
+      setSelectedHeaderFormat(header.format)
+    }
+  }, [header?.format])
+
+  const effectiveHeaderFormat: MetaTemplateHeaderFormat = header?.format ?? selectedHeaderFormat
+  const isMediaHeader = ["IMAGE", "VIDEO", "DOCUMENT"].includes(effectiveHeaderFormat)
+
+  const headerEnabled = Boolean(
+    header &&
+      (header.format === "TEXT"
+        ? Boolean(header.text?.trim())
+        : Boolean(header.example?.header_handle?.[0]?.trim()))
+  )
+  const footerEnabled = Boolean(footer?.text?.trim())
   const buttonsEnabled = Boolean(buttons)
 
   const headerVars = extractTemplateVariables(header?.text)
   const bodyVars = extractTemplateVariables(body?.text)
-
-  const isMediaHeader = Boolean(
-    header && ["IMAGE", "VIDEO", "DOCUMENT"].includes(header.format || "")
-  )
 
   // Preserva SIEMPRE body.example al editar el texto del BODY
   const setBodyText = (text: string) => {
@@ -261,7 +265,7 @@ export function TemplateComponentsEditor({
 
   const handleHeaderDrop = (event: DragEvent<HTMLInputElement>) => {
     const customData = event.dataTransfer.getData("application/x-siga-template-var")
-    if (!customData || header?.format !== "TEXT") return
+    if (!customData || isMediaHeader) return
     event.preventDefault()
     setIsDraggingOverHeader(false)
     try {
@@ -299,11 +303,6 @@ export function TemplateComponentsEditor({
     } catch {
       // Ignorar payload inválido
     }
-  }
-
-  const handleInsertNextPositionalBody = () => {
-    const nextIdx = bodyVars.positional.length > 0 ? Math.max(...bodyVars.positional) + 1 : 1
-    insertBodyVariable(String(nextIdx))
   }
 
   const handleInsertCustomNamedBody = () => {
@@ -387,14 +386,14 @@ export function TemplateComponentsEditor({
   }
 
   const handleUploadHeaderMedia = async (file: File | null) => {
-    if (!file || !header) return
+    if (!file || !isMediaHeader) return
     try {
       setUploadingMedia(true)
       const { header_handle } = await metaTemplatesService.uploadTemplateMedia(file)
       setUploadedFileName(file.name)
       setHeader({
-        ...header,
         type: "HEADER",
+        format: effectiveHeaderFormat,
         text: undefined,
         example: {
           header_handle: [header_handle],
@@ -428,61 +427,266 @@ export function TemplateComponentsEditor({
 
   return (
     <div className="space-y-6">
-      {/* BODY */}
-      <div className="space-y-3 rounded-lg border p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* HEADER */}
+      <div className="rounded-lg border p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
           <div>
-            <Label className="text-sm font-semibold">Cuerpo del mensaje (obligatorio)</Label>
+            <Label className="font-semibold">Encabezado (opcional)</Label>
             <p className="text-[11px] text-muted-foreground">
-              Arrastra una variable al texto o haz clic para insertarla en el cursor.
+              Se activa automáticamente al escribir texto o subir un archivo. Si queda vacío, no se envía.
             </p>
           </div>
-          {parameterFormat === "POSITIONAL" ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleInsertNextPositionalBody}
+          <Switch
+            checked={headerEnabled}
+            onCheckedChange={(checked) => {
+              if (!checked) {
+                setUploadedFileName(null)
+                onChange(removeComponent(value, "HEADER"))
+                return
+              }
+              if (isMediaHeader) {
+                mediaFileInputRef.current?.click()
+              } else {
+                headerInputRef.current?.focus()
+              }
+            }}
+          />
+        </div>
+        <div className="grid md:grid-cols-2 gap-3">
+          <div className="space-y-2">
+            <Label>Formato</Label>
+            <Select
+              value={effectiveHeaderFormat}
+              onValueChange={(newFormat: MetaTemplateHeaderFormat) => {
+                setSelectedHeaderFormat(newFormat)
+                setUploadedFileName(null)
+                onChange(removeComponent(value, "HEADER"))
+              }}
             >
-              <Variable className="h-3.5 w-3.5 mr-1.5" />
-              Insertar {`{{${bodyVars.positional.length > 0 ? Math.max(...bodyVars.positional) + 1 : 1}}}`}
-            </Button>
+              <SelectTrigger>
+                <SelectValue placeholder="Selecciona formato" />
+              </SelectTrigger>
+              <SelectContent>
+                {HEADER_FORMATS.map((format) => (
+                  <SelectItem key={format.value} value={format.value}>
+                    {format.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {isMediaHeader ? (
+            <div className="space-y-2">
+              <Label>
+                Archivo de ejemplo ({HEADER_FORMAT_LABELS[effectiveHeaderFormat] ?? effectiveHeaderFormat})
+              </Label>
+              <div className="flex items-center gap-2">
+                <label className="flex-1">
+                  <input
+                    ref={mediaFileInputRef}
+                    type="file"
+                    accept={MEDIA_ACCEPT_BY_FORMAT[effectiveHeaderFormat]}
+                    className="hidden"
+                    disabled={uploadingMedia}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] ?? null
+                      void handleUploadHeaderMedia(file)
+                      e.target.value = ""
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full"
+                    disabled={uploadingMedia}
+                    asChild
+                  >
+                    <span className="cursor-pointer">
+                      {uploadingMedia ? (
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      ) : (
+                        <Upload className="h-4 w-4 mr-2" />
+                      )}
+                      {uploadingMedia ? "Subiendo a Meta..." : "Subir archivo a Meta"}
+                    </span>
+                  </Button>
+                </label>
+              </div>
+              {header?.example?.header_handle?.[0] ? (
+                <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">
+                    {uploadedFileName ? `${uploadedFileName} listo (muestra para Meta)` : "Archivo de muestra listo"}
+                  </span>
+                </p>
+              ) : (
+                <p className="text-[11px] text-muted-foreground">
+                  Archivo de muestra para aprobación de Meta. Al enviar, se usará automáticamente la imagen del evento/culto o la que adjuntes en la campaña.
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label>Texto del encabezado</Label>
+                {headerVars.positional.length + headerVars.named.length === 0 ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 px-2 text-xs"
+                    onClick={() => {
+                      const token = parameterFormat === "NAMED" ? "user_name" : "1"
+                      setHeader({
+                        ...(header ?? { type: "HEADER", format: "TEXT" }),
+                        type: "HEADER",
+                        format: "TEXT",
+                        text: `${header?.text ?? ""}{{${token}}}`,
+                      })
+                    }}
+                  >
+                    + Variable
+                  </Button>
+                ) : null}
+              </div>
+              <Input
+                ref={headerInputRef}
+                value={header?.format === "TEXT" ? (header.text ?? "") : ""}
+                onDragOver={(e) => {
+                  if (e.dataTransfer.types.includes("application/x-siga-template-var")) {
+                    e.preventDefault()
+                    setIsDraggingOverHeader(true)
+                  }
+                }}
+                onDragLeave={() => setIsDraggingOverHeader(false)}
+                onDrop={handleHeaderDrop}
+                className={cn(
+                  "transition-all",
+                  isDraggingOverHeader && "ring-2 ring-primary border-primary bg-primary/5"
+                )}
+                onChange={(event) => {
+                  const nextText = event.target.value
+                  if (!nextText) {
+                    onChange(removeComponent(value, "HEADER"))
+                    return
+                  }
+                  setHeader({
+                    ...(header ?? { type: "HEADER", format: "TEXT" }),
+                    type: "HEADER",
+                    format: "TEXT",
+                    text: nextText,
+                  })
+                }}
+                placeholder={
+                  parameterFormat === "NAMED" ? "Ej. ¡Hola {{user_name}}!" : "Ej. ¡Hola {{1}}!"
+                }
+              />
+            </div>
+          )}
+
+          {header?.format === "TEXT" && headerVars.positional.length > 0 ? (
+            <div className="md:col-span-2 space-y-2">
+              <Label className="text-xs text-muted-foreground">
+                Ejemplo para variable del encabezado
+              </Label>
+              <div className="grid md:grid-cols-2 gap-2">
+                {headerVars.positional.map((variableIndex) => (
+                  <div key={`header-pos-${variableIndex}`} className="flex items-center gap-2">
+                    <Badge variant="secondary" className="font-mono shrink-0">
+                      {`{{${variableIndex}}}`}
+                    </Badge>
+                    <Input
+                      value={header?.example?.header_text?.[variableIndex - 1] ?? ""}
+                      onChange={(event) =>
+                        setHeaderPositionalExample(variableIndex, event.target.value)
+                      }
+                      placeholder={`Ejemplo para {{${variableIndex}}}`}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {header?.format === "TEXT" && headerVars.named.length > 0 ? (
+            <div className="md:col-span-2 space-y-2">
+              <Label className="text-xs text-muted-foreground">
+                Ejemplo para variable del encabezado
+              </Label>
+              <div className="grid md:grid-cols-2 gap-2">
+                {headerVars.named.map((paramName) => {
+                  const currentVal =
+                    header?.example?.header_text_named_params?.find(
+                      (p) => p.param_name === paramName
+                    )?.example ?? ""
+                  return (
+                    <div key={`header-named-${paramName}`} className="flex items-center gap-2">
+                      <Badge variant="secondary" className="font-mono shrink-0">
+                        {`{{${paramName}}}`}
+                      </Badge>
+                      <Input
+                        value={currentVal}
+                        onChange={(event) => setHeaderNamedExample(paramName, event.target.value)}
+                        placeholder={`Ejemplo para {{${paramName}}}`}
+                      />
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
           ) : null}
         </div>
+      </div>
 
-        {/* Fichas arrastrables de variables disponibles */}
-        <div className="flex flex-wrap items-center gap-1.5 rounded-md border bg-muted/20 p-2">
-          {activeVariables.map((v) => {
-            const token =
-              parameterFormat === "POSITIONAL"
-                ? String(
-                    v.positionalIndex ??
-                      (bodyVars.positional.length > 0
-                        ? Math.max(...bodyVars.positional) + 1
-                        : 1)
-                  )
-                : v.name
-            const sample = previewData?.[v.name] || previewData?.[token] || v.sample
-            if (parameterFormat === "POSITIONAL" && !v.positionalIndex) return null
-            return (
-              <button
-                key={`${parameterFormat}-${v.name}`}
-                type="button"
-                draggable
-                onDragStart={(e) => handleVariableDragStart(e, token, sample)}
-                onClick={() => insertBodyVariable(token, sample)}
-                title={`Arrastra o haz clic para insertar {{${token}}} (${sample})`}
-                className="inline-flex items-center gap-1 rounded-full border bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-xs hover:border-primary hover:text-primary active:cursor-grabbing cursor-grab transition-colors"
-              >
-                <GripVertical className="h-3 w-3 text-muted-foreground" />
-                <span>{v.label}</span>
-                <code className="text-[10px] font-mono text-muted-foreground">
-                  {`{{${token}}}`}
-                </code>
-              </button>
-            )
-          })}
+      {/* BODY */}
+      <div className="space-y-3 rounded-lg border p-4">
+        <div>
+          <Label className="text-sm font-semibold">Cuerpo del mensaje (obligatorio)</Label>
+          <p className="text-[11px] text-muted-foreground">
+            {hasContextVariables
+              ? "Arrastra una variable disponible al texto o haz clic para insertarla en el cursor."
+              : parameterFormat === "NAMED"
+                ? "Esta plantilla usa variables con nombre (ej: {{user_name}})."
+                : "Esta plantilla usa variables numéricas ({{1}}, {{2}}...)."}
+          </p>
         </div>
+
+        {/* Fichas arrastrables: solo cuando la vista viene con contexto de un módulo */}
+        {hasContextVariables ? (
+          <div className="flex flex-wrap items-center gap-1.5 rounded-md border bg-muted/20 p-2">
+            {activeVariables.map((v) => {
+              const token =
+                parameterFormat === "POSITIONAL"
+                  ? String(
+                      v.positionalIndex ??
+                        (bodyVars.positional.length > 0
+                          ? Math.max(...bodyVars.positional) + 1
+                          : 1)
+                    )
+                  : v.name
+              const sample = previewData?.[v.name] || previewData?.[token] || v.sample
+              if (parameterFormat === "POSITIONAL" && !v.positionalIndex) return null
+              return (
+                <button
+                  key={`${parameterFormat}-${v.name}`}
+                  type="button"
+                  draggable
+                  onDragStart={(e) => handleVariableDragStart(e, token, sample)}
+                  onClick={() => insertBodyVariable(token, sample)}
+                  title={`Arrastra o haz clic para insertar {{${token}}} (${sample})`}
+                  className="inline-flex items-center gap-1 rounded-full border bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-xs hover:border-primary hover:text-primary active:cursor-grabbing cursor-grab transition-colors"
+                >
+                  <GripVertical className="h-3 w-3 text-muted-foreground" />
+                  <span>{v.label}</span>
+                  <code className="text-[10px] font-mono text-muted-foreground">
+                    {`{{${token}}}`}
+                  </code>
+                </button>
+              )
+            })}
+          </div>
+        ) : null}
 
         {parameterFormat === "NAMED" ? (
           <div className="flex items-center gap-2">
@@ -536,15 +740,15 @@ export function TemplateComponentsEditor({
         />
 
         <p className="text-[11px] text-muted-foreground">
-          {parameterFormat === "POSITIONAL"
-            ? "Recordatorios automáticos llenan: {{1}} Nombre · {{2}} Actividad · {{3}} Fecha y hora · {{4}} Lugar. No inicies ni termines el mensaje con una variable."
-            : "Los botones de arriba insertan las variables exactas que el sistema rellena automáticamente en recordatorios. No inicies ni termines el mensaje con una variable."}
+          {hasContextVariables
+            ? "Las fichas de arriba insertan las variables exactas que este módulo rellena automáticamente al enviar. No inicies ni termines el mensaje con una variable."
+            : "Regla de Meta: no inicies ni termines el mensaje directamente con una variable y completa un ejemplo para cada variable utilizada."}
         </p>
 
         {bodyVars.positional.length > 0 ? (
           <div className="space-y-2 pt-1">
             <Label className="text-xs font-medium text-muted-foreground">
-              Ejemplos obligatorios para Meta (variables posicionales en BODY)
+              Ejemplos obligatorios para Meta (variables en el cuerpo)
             </Label>
             <div className="grid md:grid-cols-2 gap-2">
               {bodyVars.positional.map((variableIndex) => (
@@ -566,7 +770,7 @@ export function TemplateComponentsEditor({
         {bodyVars.named.length > 0 ? (
           <div className="space-y-2 pt-1">
             <Label className="text-xs font-medium text-muted-foreground">
-              Ejemplos obligatorios para Meta (variables con nombre en BODY)
+              Ejemplos obligatorios para Meta (variables en el cuerpo)
             </Label>
             <div className="grid md:grid-cols-2 gap-2">
               {bodyVars.named.map((paramName) => {
@@ -591,216 +795,15 @@ export function TemplateComponentsEditor({
         ) : null}
       </div>
 
-      {/* HEADER */}
-      <div className="rounded-lg border p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <Label className="font-semibold">Encabezado (opcional)</Label>
-          <Switch
-            checked={headerEnabled}
-            onCheckedChange={(checked) => {
-              if (!checked) {
-                setUploadedFileName(null)
-                onChange(removeComponent(value, "HEADER"))
-                return
-              }
-              setHeader({
-                type: "HEADER",
-                format: "TEXT",
-                text: "",
-              })
-            }}
-          />
-        </div>
-        {headerEnabled ? (
-          <div className="grid md:grid-cols-2 gap-3">
-            <div className="space-y-2">
-              <Label>Formato</Label>
-              <Select
-                value={header?.format ?? "TEXT"}
-                onValueChange={(newFormat: MetaTemplateHeaderFormat) => {
-                  setUploadedFileName(null)
-                  setHeader({
-                    type: "HEADER",
-                    format: newFormat,
-                    ...(newFormat === "TEXT" ? { text: header?.text ?? "" } : {}),
-                  })
-                }}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Selecciona formato" />
-                </SelectTrigger>
-                <SelectContent>
-                  {HEADER_FORMATS.map((format) => (
-                    <SelectItem key={format.value} value={format.value}>
-                      {format.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {isMediaHeader ? (
-              <div className="space-y-2">
-                <Label>
-                  Archivo de ejemplo ({HEADER_FORMAT_LABELS[header?.format || ""] ?? header?.format})
-                </Label>
-                <div className="flex items-center gap-2">
-                  <label className="flex-1">
-                    <input
-                      type="file"
-                      accept={MEDIA_ACCEPT_BY_FORMAT[header?.format || "IMAGE"]}
-                      className="hidden"
-                      disabled={uploadingMedia}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0] ?? null
-                        void handleUploadHeaderMedia(file)
-                        e.target.value = ""
-                      }}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="w-full"
-                      disabled={uploadingMedia}
-                      asChild
-                    >
-                      <span className="cursor-pointer">
-                        {uploadingMedia ? (
-                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                        ) : (
-                          <Upload className="h-4 w-4 mr-2" />
-                        )}
-                        {uploadingMedia ? "Subiendo a Meta..." : "Subir archivo a Meta"}
-                      </span>
-                    </Button>
-                  </label>
-                </div>
-                {header?.example?.header_handle?.[0] ? (
-                  <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">
-                      {uploadedFileName ? `${uploadedFileName} listo` : "Header handle listo"}
-                    </span>
-                  </p>
-                ) : (
-                  <p className="text-[11px] text-muted-foreground">
-                    Meta requiere un archivo de muestra para aprobar plantillas multimedia.
-                  </p>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <Label>Texto header</Label>
-                  {headerVars.positional.length + headerVars.named.length === 0 ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-6 px-2 text-xs"
-                      onClick={() => {
-                        const token = parameterFormat === "NAMED" ? "user_name" : "1"
-                        setHeader({
-                          ...(header ?? { type: "HEADER", format: "TEXT" }),
-                          type: "HEADER",
-                          format: "TEXT",
-                          text: `${header?.text ?? ""}{{${token}}}`,
-                        })
-                      }}
-                    >
-                      + Variable
-                    </Button>
-                  ) : null}
-                </div>
-                <Input
-                  ref={headerInputRef}
-                  value={header?.text ?? ""}
-                  onDragOver={(e) => {
-                    if (e.dataTransfer.types.includes("application/x-siga-template-var")) {
-                      e.preventDefault()
-                      setIsDraggingOverHeader(true)
-                    }
-                  }}
-                  onDragLeave={() => setIsDraggingOverHeader(false)}
-                  onDrop={handleHeaderDrop}
-                  className={cn(
-                    "transition-all",
-                    isDraggingOverHeader && "ring-2 ring-primary border-primary bg-primary/5"
-                  )}
-                  onChange={(event) =>
-                    setHeader({
-                      ...(header ?? { type: "HEADER", format: "TEXT" }),
-                      type: "HEADER",
-                      format: "TEXT",
-                      text: event.target.value,
-                    })
-                  }
-                  placeholder={
-                    parameterFormat === "NAMED" ? "Ej. ¡Hola {{user_name}}!" : "Ej. ¡Hola {{1}}!"
-                  }
-                />
-              </div>
-            )}
-
-            {header?.format === "TEXT" && headerVars.positional.length > 0 ? (
-              <div className="md:col-span-2 space-y-2">
-                <Label className="text-xs text-muted-foreground">
-                  Ejemplo para variable del HEADER
-                </Label>
-                <div className="grid md:grid-cols-2 gap-2">
-                  {headerVars.positional.map((variableIndex) => (
-                    <div key={`header-pos-${variableIndex}`} className="flex items-center gap-2">
-                      <Badge variant="secondary" className="font-mono shrink-0">
-                        {`{{${variableIndex}}}`}
-                      </Badge>
-                      <Input
-                        value={header?.example?.header_text?.[variableIndex - 1] ?? ""}
-                        onChange={(event) =>
-                          setHeaderPositionalExample(variableIndex, event.target.value)
-                        }
-                        placeholder={`Ejemplo para {{${variableIndex}}}`}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            {header?.format === "TEXT" && headerVars.named.length > 0 ? (
-              <div className="md:col-span-2 space-y-2">
-                <Label className="text-xs text-muted-foreground">
-                  Ejemplo para variable del HEADER
-                </Label>
-                <div className="grid md:grid-cols-2 gap-2">
-                  {headerVars.named.map((paramName) => {
-                    const currentVal =
-                      header?.example?.header_text_named_params?.find(
-                        (p) => p.param_name === paramName
-                      )?.example ?? ""
-                    return (
-                      <div key={`header-named-${paramName}`} className="flex items-center gap-2">
-                        <Badge variant="secondary" className="font-mono shrink-0">
-                          {`{{${paramName}}}`}
-                        </Badge>
-                        <Input
-                          value={currentVal}
-                          onChange={(event) => setHeaderNamedExample(paramName, event.target.value)}
-                          placeholder={`Ejemplo para {{${paramName}}}`}
-                        />
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-
       {/* FOOTER */}
       <div className="rounded-lg border p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <Label className="font-semibold">Pie de página (opcional)</Label>
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <Label className="font-semibold">Pie de página (opcional)</Label>
+            <p className="text-[11px] text-muted-foreground">
+              Se activa automáticamente al escribir. Si queda vacío, no se envía.
+            </p>
+          </div>
           <Switch
             checked={footerEnabled}
             onCheckedChange={(checked) => {
@@ -808,25 +811,26 @@ export function TemplateComponentsEditor({
                 onChange(removeComponent(value, "FOOTER"))
                 return
               }
-              setFooter({
-                type: "FOOTER",
-                text: "",
-              })
+              footerInputRef.current?.focus()
             }}
           />
         </div>
-        {footerEnabled ? (
-          <Input
-            value={footer?.text ?? ""}
-            onChange={(event) =>
-              setFooter({
-                type: "FOOTER",
-                text: event.target.value,
-              })
+        <Input
+          ref={footerInputRef}
+          value={footer?.text ?? ""}
+          onChange={(event) => {
+            const nextText = event.target.value
+            if (!nextText) {
+              onChange(removeComponent(value, "FOOTER"))
+              return
             }
-            placeholder="Ej: Iglesia Vida En Abundancia"
-          />
-        ) : null}
+            setFooter({
+              type: "FOOTER",
+              text: nextText,
+            })
+          }}
+          placeholder="Ej: Iglesia Vida En Abundancia"
+        />
       </div>
 
       {/* BUTTONS */}
@@ -983,7 +987,7 @@ export function TemplateComponentsEditor({
             Vista previa en WhatsApp
           </div>
           <div className="max-w-md rounded-xl rounded-tl-none border bg-background p-3.5 shadow-sm space-y-1.5 text-sm">
-            {isMediaHeader ? (
+            {isMediaHeader && headerEnabled ? (
               <div className="rounded-md bg-muted px-3 py-6 text-center text-xs text-muted-foreground">
                 [{HEADER_FORMAT_LABELS[header?.format || ""] ?? header?.format} adjunto]
               </div>
