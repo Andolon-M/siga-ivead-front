@@ -16,7 +16,7 @@ import { FilesPage } from '@/modules/files/pages'
 import { RolesPage } from '@/modules/roles/pages'
 import { SettingsPage } from '@/modules/settings/pages'
 import { MassMessagingPage } from '@/modules/mass-messaging/pages'
-import { MetaTemplatesPage, MetaTemplateDetailPage } from '@/modules/meta-templates/pages'
+import { MetaTemplatesPage, MetaTemplateDetailPage, MetaTemplateEditorPage } from '@/modules/meta-templates/pages'
 import { SaraChatsPage, SaraChatDetailPage, EmptyChatSelection } from '@/modules/sara-chats/pages'
 import {
   SongsListPage,
@@ -267,6 +267,22 @@ export default function AppRouter() {
           element={
             <ProtectedRoute requirePermission={{ resource: "meta_templates", action: "read" }}>
               <MetaTemplatesPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="meta-templates/new"
+          element={
+            <ProtectedRoute requirePermission={{ resource: "meta_templates", action: "read" }}>
+              <MetaTemplateEditorPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="meta-templates/:id/edit"
+          element={
+            <ProtectedRoute requirePermission={{ resource: "meta_templates", action: "read" }}>
+              <MetaTemplateEditorPage />
             </ProtectedRoute>
           }
         />

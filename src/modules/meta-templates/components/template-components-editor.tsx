@@ -26,6 +26,7 @@ interface TemplateComponentsEditorProps {
   onChange: (components: MetaTemplateComponentInput[]) => void
   contextVariables?: TemplateContextVariable[]
   previewData?: Record<string, string>
+  hideInlinePreview?: boolean
 }
 
 const HEADER_FORMATS: Array<{ value: MetaTemplateHeaderFormat; label: string }> = [
@@ -118,6 +119,7 @@ export function TemplateComponentsEditor({
   onChange,
   contextVariables,
   previewData,
+  hideInlinePreview = false,
 }: TemplateComponentsEditorProps) {
   const bodyTextareaRef = useRef<HTMLTextAreaElement | null>(null)
   const headerInputRef = useRef<HTMLInputElement | null>(null)
@@ -974,7 +976,7 @@ export function TemplateComponentsEditor({
       </div>
 
       {/* VISTA PREVIA WHATSAPP */}
-      {previewBodyText || previewHeaderText ? (
+      {!hideInlinePreview && (previewBodyText || previewHeaderText) ? (
         <div className="rounded-lg border bg-[#efeae2] dark:bg-muted/40 p-4 space-y-2">
           <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <Eye className="h-3.5 w-3.5" />

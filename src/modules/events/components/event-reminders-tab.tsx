@@ -332,6 +332,7 @@ export function EventRemindersTab({ event, sessions, canManage }: EventReminders
                   contextVariables={contextVariables}
                   previewData={previewData}
                   defaultNewTemplateName={`recordatorio_${event.title}`}
+                  contextLabel={`Evento: ${event.title}`}
                   label="Plantilla de WhatsApp (con vista previa de este evento)"
                 />
               </div>

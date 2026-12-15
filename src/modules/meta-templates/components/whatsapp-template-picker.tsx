@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { useLocation, useNavigate } from "react-router-dom"
 import { Eye, Loader2, Pencil, Plus, RefreshCw } from "lucide-react"
 import { Badge } from "@/shared/components/ui/badge"
 import { Button } from "@/shared/components/ui/button"
@@ -12,14 +13,7 @@ import {
   SelectValue,
 } from "@/shared/components/ui/select"
 import { metaTemplatesService } from "../services/meta-templates.service"
-import { CreateTemplateDialog } from "./create-template-dialog"
-import { EditTemplateDialog } from "./edit-template-dialog"
-import type {
-  CreateMetaTemplateData,
-  MetaTemplate,
-  TemplateContextVariable,
-  UpdateMetaTemplateData,
-} from "../types"
+import type { MetaTemplate, TemplateContextVariable } from "../types"
 
 const NONE_VALUE = "__NONE__"
 
@@ -36,6 +30,7 @@ export interface WhatsAppTemplatePickerProps {
   contextVariables?: TemplateContextVariable[]
   previewData?: Record<string, string>
   defaultNewTemplateName?: string
+  contextLabel?: string
   label?: string
   placeholder?: string
   disabled?: boolean
@@ -86,6 +81,7 @@ export function WhatsAppTemplatePicker({
   contextVariables,
   previewData,
   defaultNewTemplateName,
+  contextLabel,
   label = "Plantilla de WhatsApp (Meta)",
   placeholder = "Selecciona una plantilla de Meta",
   disabled = false,
@@ -93,11 +89,12 @@ export function WhatsAppTemplatePicker({
   emptyLabel = "Sin plantilla asignada",
   showPreview = true,
 }: WhatsAppTemplatePickerProps) {
+  const navigate = useNavigate()
+  const location = useLocation()
+
   const [templates, setTemplates] = useState<MetaTemplate[]>([])
   const [loading, setLoading] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
-  const [createOpen, setCreateOpen] = useState(false)
-  const [editOpen, setEditOpen] = useState(false)
 
   const loadTemplates = useCallback(async () => {
     try {
@@ -105,7 +102,6 @@ export function WhatsAppTemplatePicker({
       setLoadFailed(false)
       const res = await metaTemplatesService.listTemplates()
       const list = Array.isArray(res?.templates) ? res.templates : []
-      // Mostrar primero las aprobadas, luego pendientes
       const sorted = [...list].sort((a, b) => {
         if (a.status === "APPROVED" && b.status !== "APPROVED") return -1
         if (a.status !== "APPROVED" && b.status === "APPROVED") return 1
@@ -129,19 +125,30 @@ export function WhatsAppTemplatePicker({
     [templates, value]
   )
 
-  const handleCreateSubmit = async (payload: CreateMetaTemplateData) => {
-    const created = await metaTemplatesService.createTemplate(payload)
-    await loadTemplates()
-    if (created?.name) {
-      onChange(created.name)
-    } else if (payload.name) {
-      onChange(payload.name)
-    }
+  const returnTo = `${location.pathname}${location.search}`
+
+  const handleOpenCreatePage = () => {
+    navigate("/admin/sara/meta-templates/new", {
+      state: {
+        contextVariables,
+        previewData,
+        defaultName: defaultNewTemplateName,
+        returnTo,
+        contextLabel,
+      },
+    })
   }
 
-  const handleEditSubmit = async (templateId: string, payload: UpdateMetaTemplateData) => {
-    await metaTemplatesService.updateTemplate(templateId, payload)
-    await loadTemplates()
+  const handleOpenEditPage = () => {
+    if (!selectedTemplate) return
+    navigate(`/admin/sara/meta-templates/${selectedTemplate.id}/edit`, {
+      state: {
+        contextVariables,
+        previewData,
+        returnTo,
+        contextLabel,
+      },
+    })
   }
 
   const headerComp = selectedTemplate?.components?.find((c) => c.type === "HEADER")
@@ -178,7 +185,7 @@ export function WhatsAppTemplatePicker({
               size="sm"
               className="h-7 px-2 text-xs"
               disabled={disabled}
-              onClick={() => setEditOpen(true)}
+              onClick={handleOpenEditPage}
             >
               <Pencil className="h-3 w-3 mr-1" />
               Editar
@@ -190,7 +197,7 @@ export function WhatsAppTemplatePicker({
             size="sm"
             className="h-7 px-2 text-xs"
             disabled={disabled}
-            onClick={() => setCreateOpen(true)}
+            onClick={handleOpenCreatePage}
           >
             <Plus className="h-3 w-3 mr-1" />
             Nueva
@@ -288,24 +295,6 @@ export function WhatsAppTemplatePicker({
           </div>
         </div>
       ) : null}
-
-      <CreateTemplateDialog
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-        onSubmit={handleCreateSubmit}
-        contextVariables={contextVariables}
-        previewData={previewData}
-        defaultName={defaultNewTemplateName}
-      />
-
-      <EditTemplateDialog
-        open={editOpen}
-        onOpenChange={setEditOpen}
-        template={selectedTemplate}
-        onSubmit={handleEditSubmit}
-        contextVariables={contextVariables}
-        previewData={previewData}
-      />
     </div>
   )
 }
