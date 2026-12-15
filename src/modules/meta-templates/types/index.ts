@@ -38,10 +38,18 @@ export interface MetaTemplatesListPayload {
   }
 }
 
+export type MetaParameterFormat = "POSITIONAL" | "NAMED"
+
+export interface MetaTemplateNamedParamExample {
+  param_name: string
+  example: string
+}
+
 export interface MetaTemplateButtonInput {
   type: MetaTemplateButtonType
   text?: string
   url?: string
+  example?: string[]
   phone_number?: string
 }
 
@@ -51,7 +59,10 @@ export interface MetaTemplateComponentInput {
   text?: string
   example?: {
     header_text?: string[]
+    header_text_named_params?: MetaTemplateNamedParamExample[]
     body_text?: string[][]
+    body_text_named_params?: MetaTemplateNamedParamExample[]
+    header_handle?: string[]
   }
   buttons?: MetaTemplateButtonInput[]
 }
@@ -60,12 +71,11 @@ export interface CreateMetaTemplateData {
   name: string
   language: string
   category: MetaTemplateCategory
+  parameter_format?: MetaParameterFormat
   components: MetaTemplateComponentInput[]
 }
 
 export interface UpdateMetaTemplateData {
-  name?: string
-  language?: string
   category?: MetaTemplateCategory
   components?: MetaTemplateComponentInput[]
 }

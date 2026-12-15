@@ -40,5 +40,20 @@ export const metaTemplatesService = {
   async deleteTemplate(id: string): Promise<void> {
     await axiosInstance.delete(API_ENDPOINTS.META_TEMPLATES.DELETE(id))
   },
+
+  async uploadTemplateMedia(file: File): Promise<{ header_handle: string }> {
+    const formData = new FormData()
+    formData.append("file", file)
+    const response = await axiosInstance.post<ApiResponse<{ header_handle: string }>>(
+      API_ENDPOINTS.META_TEMPLATES.UPLOAD_MEDIA,
+      formData,
+      {
+        headers: {
+          "Content-Type": "multipart/form-data",
+        },
+      }
+    )
+    return response.data.data
+  },
 }
 

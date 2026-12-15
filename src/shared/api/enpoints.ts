@@ -48,6 +48,7 @@ export const API_ENDPOINTS = {
     LIST: "/meta-templates",
     GET: (id: string) => `/meta-templates/${id}`,
     CREATE: "/meta-templates",
+    UPLOAD_MEDIA: "/meta-templates/upload-media",
     UPDATE: (id: string) => `/meta-templates/${id}`,
     DELETE: (id: string) => `/meta-templates/${id}`,
   },

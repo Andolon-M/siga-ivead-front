@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
+import { Loader2 } from "lucide-react"
+import { toast } from "sonner"
+import { Alert, AlertDescription } from "@/shared/components/ui/alert"
 import { Button } from "@/shared/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/shared/components/ui/dialog"
 import { Input } from "@/shared/components/ui/input"
@@ -20,36 +23,51 @@ interface EditTemplateDialogProps {
   onSubmit: (templateId: string, payload: UpdateMetaTemplateData) => Promise<void>
 }
 
-const CATEGORIES = ["MARKETING", "UTILITY", "AUTHENTICATION"]
+const CATEGORIES = [
+  { value: "UTILITY", label: "Utilidad (recordatorios y avisos)" },
+  { value: "MARKETING", label: "Marketing (invitaciones y difusión)" },
+  { value: "AUTHENTICATION", label: "Autenticación (códigos)" },
+]
 
 export function EditTemplateDialog({ open, onOpenChange, template, onSubmit }: EditTemplateDialogProps) {
   const [form, setForm] = useState<MetaTemplateFormState | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [serverError, setServerError] = useState<string | null>(null)
 
   useEffect(() => {
+    setServerError(null)
     if (!template) {
       setForm(null)
       return
     }
     setForm(createTemplateFormStateFromTemplate(template))
-  }, [template])
+  }, [template, open])
 
   const validationError = useMemo(() => {
     if (!form) return null
-    return validateTemplateFormState(form)
+    return validateTemplateFormState(form, true)
   }, [form])
 
   const handleUpdate = async () => {
     if (!template || !form) return
-    const error = validateTemplateFormState(form)
+    setServerError(null)
+    const error = validateTemplateFormState(form, true)
     if (error) {
-      alert(error)
+      toast.error(error)
       return
     }
     try {
       setSubmitting(true)
       await onSubmit(template.id, buildUpdatePayload(form))
+      toast.success("Plantilla actualizada y enviada a revisión en Meta")
       onOpenChange(false)
+    } catch (err: any) {
+      const msg =
+        err?.response?.data?.error ||
+        err?.response?.data?.message ||
+        err?.message ||
+        "Error al actualizar la plantilla en Meta"
+      setServerError(msg)
     } finally {
       setSubmitting(false)
     }
@@ -59,8 +77,10 @@ export function EditTemplateDialog({ open, onOpenChange, template, onSubmit }: E
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Editar plantilla</DialogTitle>
-          <DialogDescription>Actualiza la configuración de la plantilla seleccionada.</DialogDescription>
+          <DialogTitle>Editar plantilla de WhatsApp</DialogTitle>
+          <DialogDescription>
+            Meta permite actualizar los componentes y la categoría (el nombre e idioma no se pueden modificar).
+          </DialogDescription>
         </DialogHeader>
 
         {!form ? (
@@ -70,26 +90,18 @@ export function EditTemplateDialog({ open, onOpenChange, template, onSubmit }: E
             <div className="grid md:grid-cols-3 gap-3">
               <div className="space-y-2">
                 <Label>Nombre</Label>
-                <Input
-                  value={form.name}
-                  onChange={(event) => setForm((current) => current ? { ...current, name: event.target.value } : current)}
-                  placeholder="ej. bienvenida_cliente"
-                />
+                <Input value={form.name} disabled className="font-mono text-sm bg-muted" />
               </div>
               <div className="space-y-2">
                 <Label>Idioma</Label>
-                <Input
-                  value={form.language}
-                  onChange={(event) => setForm((current) => current ? { ...current, language: event.target.value } : current)}
-                  placeholder="es_CO"
-                />
+                <Input value={form.language} disabled className="bg-muted" />
               </div>
               <div className="space-y-2">
                 <Label>Categoría</Label>
                 <Select
                   value={form.category}
                   onValueChange={(value) =>
-                    setForm((current) => current ? { ...current, category: value } : current)
+                    setForm((current) => (current ? { ...current, category: value } : current))
                   }
                 >
                   <SelectTrigger>
@@ -97,8 +109,8 @@ export function EditTemplateDialog({ open, onOpenChange, template, onSubmit }: E
                   </SelectTrigger>
                   <SelectContent>
                     {CATEGORIES.map((category) => (
-                      <SelectItem key={category} value={category}>
-                        {category}
+                      <SelectItem key={category.value} value={category.value}>
+                        {category.label}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -108,10 +120,19 @@ export function EditTemplateDialog({ open, onOpenChange, template, onSubmit }: E
 
             <TemplateComponentsEditor
               value={form.components}
-              onChange={(components) => setForm((current) => current ? { ...current, components } : current)}
+              parameterFormat={form.parameterFormat}
+              onChange={(components) =>
+                setForm((current) => (current ? { ...current, components } : current))
+              }
             />
 
             {validationError ? <p className="text-sm text-destructive">{validationError}</p> : null}
+
+            {serverError ? (
+              <Alert variant="destructive">
+                <AlertDescription>{serverError}</AlertDescription>
+              </Alert>
+            ) : null}
           </div>
         )}
 
@@ -119,7 +140,11 @@ export function EditTemplateDialog({ open, onOpenChange, template, onSubmit }: E
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
             Cancelar
           </Button>
-          <Button onClick={handleUpdate} disabled={submitting || !template || !form}>
+          <Button
+            onClick={handleUpdate}
+            disabled={submitting || !template || !form || Boolean(validationError)}
+          >
+            {submitting ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
             Guardar cambios
           </Button>
         </DialogFooter>
@@ -127,4 +152,3 @@ export function EditTemplateDialog({ open, onOpenChange, template, onSubmit }: E
     </Dialog>
   )
 }
-
