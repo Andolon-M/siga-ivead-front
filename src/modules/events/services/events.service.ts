@@ -478,6 +478,9 @@ export const eventsService = {
     event_id: string
     sessions_count: number
     configured_reminders: Array<{
+      session_id?: string | null
+      session_title?: string | null
+      session_start_at?: string | null
       offset_minutes: number
       notification_key: string
       media_url: string | null
@@ -511,7 +514,12 @@ export const eventsService = {
 
   async updateEventReminders(
     eventId: string | number,
-    reminders: Array<{ offset_minutes: number; notification_key: string; media_url?: string | null }>
+    reminders: Array<{
+      offset_minutes: number
+      notification_key: string
+      media_url?: string | null
+      session_id?: string | null
+    }>
   ) {
     const response = await axiosInstance.put<ApiResponse<any>>(
       API_ENDPOINTS.EVENTS.REMINDERS(eventId),

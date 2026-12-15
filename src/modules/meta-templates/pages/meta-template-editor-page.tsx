@@ -44,6 +44,7 @@ import type {
 interface EditorLocationState {
   contextVariables?: TemplateContextVariable[]
   previewData?: Record<string, string>
+  previewMediaUrl?: string | null
   defaultName?: string
   returnTo?: string
   contextLabel?: string
@@ -112,6 +113,8 @@ export function MetaTemplateEditorPage() {
   }))
   const [submitting, setSubmitting] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
+  const [localMediaPreviewUrl, setLocalMediaPreviewUrl] = useState<string | null>(null)
+  const [previewImgFailed, setPreviewImgFailed] = useState(false)
 
   useEffect(() => {
     if (!id) {
@@ -196,6 +199,22 @@ export function MetaTemplateEditorPage() {
   const isMediaHeader = Boolean(
     headerComp && ["IMAGE", "VIDEO", "DOCUMENT"].includes(headerComp.format || "")
   )
+
+  const metaHandleUrl =
+    headerComp?.format === "IMAGE" &&
+    typeof headerComp.example?.header_handle?.[0] === "string" &&
+    /^https?:\/\//i.test(headerComp.example.header_handle[0])
+      ? headerComp.example.header_handle[0]
+      : null
+
+  const resolvedPreviewImageUrl =
+    headerComp?.format === "IMAGE"
+      ? (localMediaPreviewUrl || routeState.previewMediaUrl || metaHandleUrl)
+      : null
+
+  useEffect(() => {
+    setPreviewImgFailed(false)
+  }, [resolvedPreviewImageUrl])
 
   const previewHeaderText =
     headerComp?.format === "TEXT"
@@ -402,6 +421,7 @@ export function MetaTemplateEditorPage() {
             contextVariables={routeState.contextVariables}
             previewData={routeState.previewData}
             hideInlinePreview
+            onLocalMediaPreviewChange={setLocalMediaPreviewUrl}
             onChange={(components) => setForm((current) => ({ ...current, components }))}
           />
         </div>
@@ -430,9 +450,18 @@ export function MetaTemplateEditorPage() {
               {previewBodyText || previewHeaderText || isMediaHeader ? (
                 <div className="rounded-xl rounded-tl-none border bg-background p-3.5 shadow-sm space-y-2 text-sm">
                   {isMediaHeader ? (
-                    <div className="rounded-md bg-muted px-3 py-8 text-center text-xs text-muted-foreground">
-                      [{HEADER_FORMAT_LABELS[headerComp?.format || ""] ?? headerComp?.format} adjunto]
-                    </div>
+                    resolvedPreviewImageUrl && !previewImgFailed ? (
+                      <img
+                        src={resolvedPreviewImageUrl}
+                        alt="Vista previa del encabezado"
+                        onError={() => setPreviewImgFailed(true)}
+                        className="w-full max-h-52 rounded-lg object-cover border"
+                      />
+                    ) : (
+                      <div className="rounded-md bg-muted px-3 py-8 text-center text-xs text-muted-foreground">
+                        [{HEADER_FORMAT_LABELS[headerComp?.format || ""] ?? headerComp?.format} adjunto]
+                      </div>
+                    )
                   ) : null}
                   {previewHeaderText ? (
                     <p className="font-semibold text-foreground">{previewHeaderText}</p>

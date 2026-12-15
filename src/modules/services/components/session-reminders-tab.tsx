@@ -53,7 +53,7 @@ export function SessionRemindersTab({
   }, [loadReminders])
 
   const displayTitle = useMemo(() => {
-    const baseName = session.recurring_meeting?.name || "Culto"
+    const baseName = session.recurring_meetings?.name || "Culto"
     const specialName = session.special_type?.name || (session.is_santa_cena ? "Santa Cena" : null)
     return specialName ? `${baseName} — ${specialName}` : baseName
   }, [session])
@@ -64,7 +64,7 @@ export function SessionRemindersTab({
   const { contextVariables, previewData } = useMemo(() => {
     const dateTimeStr = `${formattedDate} a las ${timeStr}`
     const locationStr =
-      session.venue?.name || session.recurring_meeting?.location || "Templo Principal"
+      session.venue?.name || session.recurring_meetings?.location || "Templo Principal"
 
     const vars: TemplateContextVariable[] = [
       { name: "user_name", label: "Nombre del miembro", sample: "Juan", positionalIndex: 1 },

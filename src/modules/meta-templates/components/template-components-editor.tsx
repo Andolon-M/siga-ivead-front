@@ -27,6 +27,7 @@ interface TemplateComponentsEditorProps {
   contextVariables?: TemplateContextVariable[]
   previewData?: Record<string, string>
   hideInlinePreview?: boolean
+  onLocalMediaPreviewChange?: (previewUrl: string | null) => void
 }
 
 const HEADER_FORMATS: Array<{ value: MetaTemplateHeaderFormat; label: string }> = [
@@ -110,6 +111,7 @@ export function TemplateComponentsEditor({
   contextVariables,
   previewData,
   hideInlinePreview = false,
+  onLocalMediaPreviewChange,
 }: TemplateComponentsEditorProps) {
   const bodyTextareaRef = useRef<HTMLTextAreaElement | null>(null)
   const headerInputRef = useRef<HTMLInputElement | null>(null)
@@ -391,6 +393,9 @@ export function TemplateComponentsEditor({
       setUploadingMedia(true)
       const { header_handle } = await metaTemplatesService.uploadTemplateMedia(file)
       setUploadedFileName(file.name)
+      if (effectiveHeaderFormat === "IMAGE" && onLocalMediaPreviewChange) {
+        onLocalMediaPreviewChange(URL.createObjectURL(file))
+      }
       setHeader({
         type: "HEADER",
         format: effectiveHeaderFormat,

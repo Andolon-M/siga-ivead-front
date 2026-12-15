@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Bell, Clock, Image as ImageIcon, Loader2, Pencil, Plus, Save, Trash2, Upload, X } from "lucide-react"
+import { Bell, Calendar, Clock, Image as ImageIcon, Layers, Loader2, Pencil, Plus, Save, Trash2, Upload, X } from "lucide-react"
 import { toast } from "sonner"
 import { Alert, AlertDescription } from "@/shared/components/ui/alert"
 import { Badge } from "@/shared/components/ui/badge"
@@ -18,12 +18,25 @@ import { WhatsAppTemplatePicker } from "@/modules/meta-templates/components/what
 import type { TemplateContextVariable } from "@/modules/meta-templates/types"
 import { massMessagingService } from "@/modules/mass-messaging/services/mass-messaging.service"
 
+export const ALL_REMINDER_TARGETS_VALUE = "__ALL__"
+
 export interface ActivityReminderItem {
   offset_minutes: number
   notification_key: string
   media_url?: string | null
+  target_id?: string | null
+  target_label?: string | null
   sent_count?: number
   total_logs?: number
+}
+
+export interface ActivityReminderTargetOption {
+  value: string
+  label: string
+  badgeLabel?: string
+  previewData?: Record<string, string>
+  contextVariables?: TemplateContextVariable[]
+  contextLabel?: string
 }
 
 export interface ActivityRemindersCardProps {
@@ -42,6 +55,9 @@ export interface ActivityRemindersCardProps {
   defaultImageUrl?: string | null
   defaultImageLabel?: string
   activityNoun?: string
+  targetFieldLabel?: string
+  targetFieldHint?: string
+  targetOptions?: ActivityReminderTargetOption[]
   onPersist: (next: ActivityReminderItem[]) => Promise<boolean>
 }
 
@@ -69,6 +85,9 @@ export function ActivityRemindersCard({
   defaultImageUrl,
   defaultImageLabel = "Portada",
   activityNoun = "esta actividad",
+  targetFieldLabel = "Vincular recordatorio a",
+  targetFieldHint = "Elige si se envía una sola vez antes del inicio del evento o para una sesión específica.",
+  targetOptions,
   onPersist,
 }: ActivityRemindersCardProps) {
   const [formOpen, setFormOpen] = useState(false)
@@ -76,9 +95,16 @@ export function ActivityRemindersCard({
   const [offsetValue, setOffsetValue] = useState("24")
   const [offsetUnit, setOffsetUnit] = useState<"hours" | "minutes">("hours")
   const [selectedTemplate, setSelectedTemplate] = useState(defaultTemplateName)
+  const [selectedTargetId, setSelectedTargetId] = useState(ALL_REMINDER_TARGETS_VALUE)
   const [imageMode, setImageMode] = useState<"default" | "custom">("default")
   const [customMediaUrl, setCustomMediaUrl] = useState<string | null>(null)
   const [uploadingImage, setUploadingImage] = useState(false)
+
+  const hasTargetSelector = Boolean(targetOptions && targetOptions.length > 1)
+  const activeTargetOption = targetOptions?.find((opt) => opt.value === selectedTargetId)
+  const effectivePreviewData = activeTargetOption?.previewData ?? previewData
+  const effectiveContextVariables = activeTargetOption?.contextVariables ?? contextVariables
+  const effectiveContextLabel = activeTargetOption?.contextLabel ?? contextLabel
 
   const canEditList = canManage && !disabledNotice
 
@@ -87,6 +113,7 @@ export function ActivityRemindersCard({
     setOffsetValue("24")
     setOffsetUnit("hours")
     setSelectedTemplate(defaultTemplateName)
+    setSelectedTargetId(ALL_REMINDER_TARGETS_VALUE)
     setImageMode("default")
     setCustomMediaUrl(null)
     setFormOpen(false)
@@ -97,6 +124,7 @@ export function ActivityRemindersCard({
     setOffsetValue("24")
     setOffsetUnit("hours")
     setSelectedTemplate(defaultTemplateName)
+    setSelectedTargetId(ALL_REMINDER_TARGETS_VALUE)
     setImageMode("default")
     setCustomMediaUrl(null)
     setFormOpen(true)
@@ -114,6 +142,7 @@ export function ActivityRemindersCard({
       setOffsetUnit("minutes")
     }
     setSelectedTemplate(target.notification_key)
+    setSelectedTargetId(target.target_id ? String(target.target_id) : ALL_REMINDER_TARGETS_VALUE)
     if (target.media_url) {
       setImageMode("custom")
       setCustomMediaUrl(target.media_url)
@@ -162,14 +191,26 @@ export function ActivityRemindersCard({
       return
     }
     const offsetMinutes = offsetUnit === "hours" ? raw * 60 : raw
-    const duplicate = reminders.some(
+    const resolvedTargetId =
+      hasTargetSelector && selectedTargetId !== ALL_REMINDER_TARGETS_VALUE
+        ? selectedTargetId
+        : null
+
+    const conflict = reminders.find(
       (r, idx) =>
         idx !== editingIndex &&
         r.offset_minutes === offsetMinutes &&
-        r.notification_key === tpl
+        r.notification_key === tpl &&
+        (r.target_id ?? null) === resolvedTargetId
     )
-    if (duplicate) {
-      toast.info("Ya existe un recordatorio con esa misma anticipación y plantilla")
+    if (conflict) {
+      toast.info(
+        hasTargetSelector
+          ? resolvedTargetId === null
+            ? "Ya existe un recordatorio del evento con esa misma anticipación y plantilla"
+            : "Ya existe un recordatorio con esa misma anticipación y plantilla para esa sesión"
+          : "Ya existe un recordatorio con esa misma anticipación y plantilla"
+      )
       return
     }
 
@@ -177,6 +218,8 @@ export function ActivityRemindersCard({
       offset_minutes: offsetMinutes,
       notification_key: tpl,
       media_url: imageMode === "custom" ? customMediaUrl : null,
+      target_id: resolvedTargetId,
+      target_label: activeTargetOption?.badgeLabel ?? activeTargetOption?.label ?? null,
       ...(editingIndex !== null
         ? {
             sent_count: reminders[editingIndex]?.sent_count,
@@ -189,7 +232,12 @@ export function ActivityRemindersCard({
       editingIndex !== null
         ? reminders.map((item, idx) => (idx === editingIndex ? nextItem : item))
         : [...reminders, nextItem]
-    ).sort((a, b) => b.offset_minutes - a.offset_minutes)
+    ).sort((a, b) => {
+      const aGen = (a.target_id ?? null) === null
+      const bGen = (b.target_id ?? null) === null
+      if (aGen !== bGen) return aGen ? -1 : 1
+      return b.offset_minutes - a.offset_minutes
+    })
 
     const ok = await onPersist(updated)
     if (ok) {
@@ -257,7 +305,7 @@ export function ActivityRemindersCard({
                     const isEditingThis = formOpen && editingIndex === index
                     return (
                       <div
-                        key={`${rem.offset_minutes}:${rem.notification_key}:${index}`}
+                        key={`${rem.target_id ?? "all"}:${rem.offset_minutes}:${rem.notification_key}:${index}`}
                         className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 bg-card transition-colors ${
                           isEditingThis ? "ring-2 ring-primary/40 border-primary" : ""
                         }`}
@@ -267,6 +315,33 @@ export function ActivityRemindersCard({
                           <span className="font-medium text-sm">
                             {formatOffsetLabel(rem.offset_minutes)}
                           </span>
+                          {hasTargetSelector ? (() => {
+                            const matchedOpt = targetOptions?.find(
+                              (opt) => opt.value === (rem.target_id ?? ALL_REMINDER_TARGETS_VALUE)
+                            )
+                            const isSpecific = Boolean(rem.target_id)
+                            const badgeText =
+                              matchedOpt?.badgeLabel ||
+                              rem.target_label ||
+                              (isSpecific ? `Sesión #${rem.target_id}` : "Evento")
+                            return (
+                              <Badge
+                                variant="outline"
+                                className={
+                                  isSpecific
+                                    ? "text-xs bg-primary/5 text-primary border-primary/25 gap-1"
+                                    : "text-xs bg-muted/40 text-foreground gap-1"
+                                }
+                              >
+                                {isSpecific ? (
+                                  <Calendar className="h-3 w-3 shrink-0" />
+                                ) : (
+                                  <Layers className="h-3 w-3 shrink-0" />
+                                )}
+                                <span className="truncate max-w-[240px]">{badgeText}</span>
+                              </Badge>
+                            )
+                          })() : null}
                           <Badge variant="secondary" className="font-mono text-xs">
                             {rem.notification_key}
                           </Badge>
@@ -358,6 +433,29 @@ export function ActivityRemindersCard({
                   </Button>
                 </div>
 
+                {hasTargetSelector ? (
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">{targetFieldLabel}</Label>
+                    <Select
+                      value={selectedTargetId}
+                      onValueChange={setSelectedTargetId}
+                      disabled={saving}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {targetOptions!.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-[11px] text-muted-foreground">{targetFieldHint}</p>
+                  </div>
+                ) : null}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <Label className="text-xs">Anticipación</Label>
@@ -392,11 +490,11 @@ export function ActivityRemindersCard({
                 <WhatsAppTemplatePicker
                   value={selectedTemplate}
                   onChange={setSelectedTemplate}
-                  contextVariables={contextVariables}
-                  previewData={previewData}
+                  contextVariables={effectiveContextVariables}
+                  previewData={effectivePreviewData}
                   previewMediaUrl={imageMode === "custom" ? customMediaUrl : defaultImageUrl}
                   defaultNewTemplateName={defaultNewTemplateName}
-                  contextLabel={contextLabel}
+                  contextLabel={effectiveContextLabel}
                   label="Plantilla de WhatsApp para este recordatorio"
                   disabled={saving}
                 />

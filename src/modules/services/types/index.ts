@@ -42,6 +42,7 @@ export interface SpecialServiceTypeRef {
   slug: string
   badge_color?: string | null
   default_image_url?: string | null
+  notification_key?: string | null
 }
 
 export interface RecurringMeeting {

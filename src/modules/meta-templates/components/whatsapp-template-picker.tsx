@@ -138,6 +138,7 @@ export function WhatsAppTemplatePicker({
       state: {
         contextVariables,
         previewData,
+        previewMediaUrl,
         defaultName: defaultNewTemplateName,
         returnTo,
         contextLabel,
@@ -151,6 +152,7 @@ export function WhatsAppTemplatePicker({
       state: {
         contextVariables,
         previewData,
+        previewMediaUrl,
         returnTo,
         contextLabel,
       },
