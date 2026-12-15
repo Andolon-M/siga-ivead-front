@@ -473,4 +473,49 @@ export const eventsService = {
     const res = await eventAttendanceService.checkInSession(eventId, sessionId, { qr_code: qrCode })
     return res.attendee
   },
+
+  async getEventReminders(eventId: string | number): Promise<{
+    event_id: string
+    sessions_count: number
+    configured_reminders: Array<{
+      offset_minutes: number
+      notification_key: string
+      pending_count: number
+      sent_count: number
+      failed_count: number
+      total_logs: number
+      last_sent_at: string | null
+    }>
+    session_reminders: Array<{
+      entry_id: string
+      session_id: string | null
+      title: string
+      start_at: string
+      status: string
+      reminders: Array<{
+        id: string
+        offset_minutes: number
+        notification_key: string
+        status: string
+        sent_at: string | null
+        _count?: { logs: number }
+      }>
+    }>
+  }> {
+    const response = await axiosInstance.get<ApiResponse<any>>(
+      API_ENDPOINTS.EVENTS.REMINDERS(eventId)
+    )
+    return response.data.data
+  },
+
+  async updateEventReminders(
+    eventId: string | number,
+    reminders: Array<{ offset_minutes: number; notification_key: string }>
+  ) {
+    const response = await axiosInstance.put<ApiResponse<any>>(
+      API_ENDPOINTS.EVENTS.REMINDERS(eventId),
+      { reminders }
+    )
+    return response.data.data
+  },
 }

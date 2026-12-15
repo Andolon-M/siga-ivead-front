@@ -48,6 +48,7 @@ import { EditEventDialog } from "../components/edit-event-dialog"
 import { EventSessionsTab } from "../components/event-sessions-tab"
 import { EventAttendeesTab } from "../components/event-attendees-tab"
 import { EventFinancialTab } from "../components/event-financial-tab"
+import { EventRemindersTab } from "../components/event-reminders-tab"
 import { EventScannerTab } from "../components/event-scanner-tab"
 import { AttendeeQrDialog } from "../components/attendee-qr-dialog"
 import type {
@@ -319,12 +320,18 @@ export function EventDetailPage() {
         </div>
       </div>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="grid w-full grid-cols-2 sm:grid-cols-5 h-auto">
+      <Tabs
+        value={!event.has_price && activeTab === "financial" ? "details" : activeTab}
+        onValueChange={setActiveTab}
+      >
+        <TabsList
+          className={`grid w-full grid-cols-2 ${event.has_price ? "sm:grid-cols-6" : "sm:grid-cols-5"} h-auto`}
+        >
           <TabsTrigger value="details">Detalles</TabsTrigger>
           <TabsTrigger value="sessions">Sesiones ({sessions.length})</TabsTrigger>
           <TabsTrigger value="attendees">Asistentes ({attendees.length})</TabsTrigger>
-          <TabsTrigger value="financial">Reporte Financiero</TabsTrigger>
+          {event.has_price && <TabsTrigger value="financial">Reporte Financiero</TabsTrigger>}
+          <TabsTrigger value="reminders">Recordatorios</TabsTrigger>
           <TabsTrigger value="scanner">Escanear QR</TabsTrigger>
         </TabsList>
 
@@ -476,12 +483,22 @@ export function EventDetailPage() {
           />
         </TabsContent>
 
-        <TabsContent value="financial" className="space-y-4">
-          <EventFinancialTab
+        {event.has_price && (
+          <TabsContent value="financial" className="space-y-4">
+            <EventFinancialTab
+              event={event}
+              attendees={attendees}
+              summary={financialSummary}
+              loading={loadingAttendees}
+            />
+          </TabsContent>
+        )}
+
+        <TabsContent value="reminders" className="space-y-4">
+          <EventRemindersTab
             event={event}
-            attendees={attendees}
-            summary={financialSummary}
-            loading={loadingAttendees}
+            sessions={sessions}
+            canManage={canUpdateEvent}
           />
         </TabsContent>
 

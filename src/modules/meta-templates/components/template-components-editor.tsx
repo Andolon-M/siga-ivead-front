@@ -1,5 +1,5 @@
-import { useRef, useState } from "react"
-import { CheckCircle2, Eye, Loader2, Plus, Trash2, Upload, Variable } from "lucide-react"
+import { useRef, useState, type DragEvent } from "react"
+import { CheckCircle2, Eye, GripVertical, Loader2, Plus, Trash2, Upload, Variable } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/shared/components/ui/badge"
 import { Button } from "@/shared/components/ui/button"
@@ -8,6 +8,7 @@ import { Label } from "@/shared/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/components/ui/select"
 import { Switch } from "@/shared/components/ui/switch"
 import { Textarea } from "@/shared/components/ui/textarea"
+import { cn } from "@/shared/lib/utils"
 import { metaTemplatesService } from "../services/meta-templates.service"
 import { extractTemplateVariables } from "./template-form.utils"
 import type {
@@ -16,12 +17,15 @@ import type {
   MetaTemplateButtonType,
   MetaTemplateComponentInput,
   MetaTemplateHeaderFormat,
+  TemplateContextVariable,
 } from "../types"
 
 interface TemplateComponentsEditorProps {
   value: MetaTemplateComponentInput[]
   parameterFormat: MetaParameterFormat
   onChange: (components: MetaTemplateComponentInput[]) => void
+  contextVariables?: TemplateContextVariable[]
+  previewData?: Record<string, string>
 }
 
 const HEADER_FORMATS: Array<{ value: MetaTemplateHeaderFormat; label: string }> = [
@@ -52,13 +56,13 @@ const HEADER_FORMAT_LABELS: Record<string, string> = {
   DOCUMENT: "Documento",
 }
 
-const QUICK_NAMED_VARIABLES = [
-  { name: "user_name", label: "Nombre", sample: "Juan" },
-  { name: "title", label: "Actividad / Evento", sample: "Culto Misionero" },
-  { name: "date_time", label: "Fecha y hora", sample: "domingo 20 de diciembre a las 9:00 a. m." },
+const DEFAULT_CONTEXT_VARIABLES: TemplateContextVariable[] = [
+  { name: "user_name", label: "Nombre", sample: "Juan", positionalIndex: 1 },
+  { name: "title", label: "Actividad / Evento", sample: "Culto Misionero", positionalIndex: 2 },
+  { name: "date_time", label: "Fecha y hora", sample: "domingo 20 de diciembre a las 9:00 a. m.", positionalIndex: 3 },
+  { name: "location", label: "Lugar", sample: "Templo Principal", positionalIndex: 4 },
   { name: "date", label: "Solo fecha", sample: "domingo 20 de diciembre" },
   { name: "time", label: "Solo hora", sample: "9:00 a. m." },
-  { name: "location", label: "Lugar", sample: "Templo Principal" },
   { name: "ministry_name", label: "Ministerio", sample: "Alabanza" },
 ]
 
@@ -89,11 +93,15 @@ function removeComponent(
 function renderPreviewText(
   text: string | undefined,
   positionalExamples: string[],
-  namedExamples: Array<{ param_name: string; example: string }>
+  namedExamples: Array<{ param_name: string; example: string }>,
+  previewData?: Record<string, string>
 ): string {
   if (!text) return ""
   return text.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (full, rawToken) => {
     const token = String(rawToken).trim()
+    if (previewData?.[token]?.trim()) {
+      return previewData[token].trim()
+    }
     if (/^\d+$/.test(token)) {
       const idx = Number(token)
       const sample = positionalExamples[idx - 1]?.trim()
@@ -108,11 +116,21 @@ export function TemplateComponentsEditor({
   value,
   parameterFormat,
   onChange,
+  contextVariables,
+  previewData,
 }: TemplateComponentsEditorProps) {
   const bodyTextareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const headerInputRef = useRef<HTMLInputElement | null>(null)
   const [customVarName, setCustomVarName] = useState("")
   const [uploadingMedia, setUploadingMedia] = useState(false)
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null)
+  const [isDraggingOverBody, setIsDraggingOverBody] = useState(false)
+  const [isDraggingOverHeader, setIsDraggingOverHeader] = useState(false)
+
+  const activeVariables =
+    contextVariables && contextVariables.length > 0
+      ? contextVariables
+      : DEFAULT_CONTEXT_VARIABLES
 
   const body = value.find((item) => item.type === "BODY")
   const header = value.find((item) => item.type === "HEADER")
@@ -158,12 +176,14 @@ export function TemplateComponentsEditor({
     )
   }
 
-  const insertBodyVariable = (token: string, defaultSample?: string) => {
+  const insertBodyVariable = (token: string, defaultSample?: string, insertPos?: number) => {
     const currentText = body?.text ?? ""
     const textarea = bodyTextareaRef.current
     let nextText = currentText
 
-    if (textarea && typeof textarea.selectionStart === "number") {
+    if (typeof insertPos === "number" && insertPos >= 0 && insertPos <= currentText.length) {
+      nextText = `${currentText.slice(0, insertPos)}{{${token}}}${currentText.slice(insertPos)}`
+    } else if (textarea && typeof textarea.selectionStart === "number") {
       const start = textarea.selectionStart
       const end = textarea.selectionEnd
       nextText = `${currentText.slice(0, start)}{{${token}}}${currentText.slice(end)}`
@@ -178,18 +198,105 @@ export function TemplateComponentsEditor({
       text: nextText,
     }
 
-    if (defaultSample && !/^\d+$/.test(token)) {
-      const existingNamed = [...(currentBody.example?.body_text_named_params ?? [])]
-      if (!existingNamed.some((p) => p.param_name === token)) {
-        existingNamed.push({ param_name: token, example: defaultSample })
-        currentBody.example = {
-          ...(currentBody.example ?? {}),
-          body_text_named_params: existingNamed,
+    if (defaultSample) {
+      if (/^\d+$/.test(token)) {
+        const idx = Number(token)
+        const firstRow = [...(currentBody.example?.body_text?.[0] ?? [])]
+        if (!firstRow[idx - 1]?.trim()) {
+          firstRow[idx - 1] = defaultSample
+          currentBody.example = {
+            ...(currentBody.example ?? {}),
+            body_text: [firstRow],
+          }
+        }
+      } else {
+        const existingNamed = [...(currentBody.example?.body_text_named_params ?? [])]
+        if (!existingNamed.some((p) => p.param_name === token)) {
+          existingNamed.push({ param_name: token, example: defaultSample })
+          currentBody.example = {
+            ...(currentBody.example ?? {}),
+            body_text_named_params: existingNamed,
+          }
         }
       }
     }
 
     onChange(upsertComponent(value, currentBody))
+  }
+
+  const handleVariableDragStart = (
+    event: DragEvent<HTMLElement>,
+    token: string,
+    sample?: string
+  ) => {
+    event.dataTransfer.setData("text/plain", `{{${token}}}`)
+    event.dataTransfer.setData(
+      "application/x-siga-template-var",
+      JSON.stringify({ token, sample: sample ?? "" })
+    )
+    event.dataTransfer.effectAllowed = "copy"
+  }
+
+  const handleBodyDrop = (event: DragEvent<HTMLTextAreaElement>) => {
+    const customData = event.dataTransfer.getData("application/x-siga-template-var")
+    if (!customData) return
+    event.preventDefault()
+    setIsDraggingOverBody(false)
+    try {
+      const parsed = JSON.parse(customData) as { token?: string; sample?: string }
+      if (!parsed.token) return
+      const textarea = bodyTextareaRef.current
+      const pos =
+        textarea && typeof textarea.selectionStart === "number"
+          ? textarea.selectionStart
+          : undefined
+      insertBodyVariable(parsed.token, parsed.sample || undefined, pos)
+      requestAnimationFrame(() => textarea?.focus())
+    } catch {
+      // Ignorar payload inválido
+    }
+  }
+
+  const handleHeaderDrop = (event: DragEvent<HTMLInputElement>) => {
+    const customData = event.dataTransfer.getData("application/x-siga-template-var")
+    if (!customData || header?.format !== "TEXT") return
+    event.preventDefault()
+    setIsDraggingOverHeader(false)
+    try {
+      const parsed = JSON.parse(customData) as { token?: string; sample?: string }
+      if (!parsed.token) return
+      const currentText = header?.text ?? ""
+      const input = headerInputRef.current
+      const start =
+        input && typeof input.selectionStart === "number"
+          ? input.selectionStart
+          : currentText.length
+      const end =
+        input && typeof input.selectionEnd === "number" ? input.selectionEnd : start
+      const nextText = `${currentText.slice(0, start)}{{${parsed.token}}}${currentText.slice(end)}`
+      const nextHeader: MetaTemplateComponentInput = {
+        ...(header ?? { type: "HEADER", format: "TEXT" }),
+        type: "HEADER",
+        format: "TEXT",
+        text: nextText,
+      }
+      if (parsed.sample) {
+        if (/^\d+$/.test(parsed.token)) {
+          nextHeader.example = {
+            ...(nextHeader.example ?? {}),
+            header_text: [parsed.sample],
+          }
+        } else {
+          nextHeader.example = {
+            ...(nextHeader.example ?? {}),
+            header_text_named_params: [{ param_name: parsed.token, example: parsed.sample }],
+          }
+        }
+      }
+      setHeader(nextHeader)
+    } catch {
+      // Ignorar payload inválido
+    }
   }
 
   const handleInsertNextPositionalBody = () => {
@@ -305,14 +412,16 @@ export function TemplateComponentsEditor({
       ? renderPreviewText(
           header.text,
           header.example?.header_text ?? [],
-          header.example?.header_text_named_params ?? []
+          header.example?.header_text_named_params ?? [],
+          previewData
         )
       : null
 
   const previewBodyText = renderPreviewText(
     body?.text,
     body?.example?.body_text?.[0] ?? [],
-    body?.example?.body_text_named_params ?? []
+    body?.example?.body_text_named_params ?? [],
+    previewData
   )
 
   return (
@@ -320,7 +429,12 @@ export function TemplateComponentsEditor({
       {/* BODY */}
       <div className="space-y-3 rounded-lg border p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Label className="text-sm font-semibold">Cuerpo del mensaje (obligatorio)</Label>
+          <div>
+            <Label className="text-sm font-semibold">Cuerpo del mensaje (obligatorio)</Label>
+            <p className="text-[11px] text-muted-foreground">
+              Arrastra una variable al texto o haz clic para insertarla en el cursor.
+            </p>
+          </div>
           {parameterFormat === "POSITIONAL" ? (
             <Button
               type="button"
@@ -331,22 +445,41 @@ export function TemplateComponentsEditor({
               <Variable className="h-3.5 w-3.5 mr-1.5" />
               Insertar {`{{${bodyVars.positional.length > 0 ? Math.max(...bodyVars.positional) + 1 : 1}}}`}
             </Button>
-          ) : (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {QUICK_NAMED_VARIABLES.map((v) => (
-                <Button
-                  key={v.name}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-7 px-2 text-xs"
-                  onClick={() => insertBodyVariable(v.name, v.sample)}
-                >
-                  + {v.label}
-                </Button>
-              ))}
-            </div>
-          )}
+          ) : null}
+        </div>
+
+        {/* Fichas arrastrables de variables disponibles */}
+        <div className="flex flex-wrap items-center gap-1.5 rounded-md border bg-muted/20 p-2">
+          {activeVariables.map((v) => {
+            const token =
+              parameterFormat === "POSITIONAL"
+                ? String(
+                    v.positionalIndex ??
+                      (bodyVars.positional.length > 0
+                        ? Math.max(...bodyVars.positional) + 1
+                        : 1)
+                  )
+                : v.name
+            const sample = previewData?.[v.name] || previewData?.[token] || v.sample
+            if (parameterFormat === "POSITIONAL" && !v.positionalIndex) return null
+            return (
+              <button
+                key={`${parameterFormat}-${v.name}`}
+                type="button"
+                draggable
+                onDragStart={(e) => handleVariableDragStart(e, token, sample)}
+                onClick={() => insertBodyVariable(token, sample)}
+                title={`Arrastra o haz clic para insertar {{${token}}} (${sample})`}
+                className="inline-flex items-center gap-1 rounded-full border bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-xs hover:border-primary hover:text-primary active:cursor-grabbing cursor-grab transition-colors"
+              >
+                <GripVertical className="h-3 w-3 text-muted-foreground" />
+                <span>{v.label}</span>
+                <code className="text-[10px] font-mono text-muted-foreground">
+                  {`{{${token}}}`}
+                </code>
+              </button>
+            )
+          })}
         </div>
 
         {parameterFormat === "NAMED" ? (
@@ -380,10 +513,22 @@ export function TemplateComponentsEditor({
           ref={bodyTextareaRef}
           value={body?.text ?? ""}
           onChange={(event) => setBodyText(event.target.value)}
+          onDragOver={(e) => {
+            if (e.dataTransfer.types.includes("application/x-siga-template-var")) {
+              e.preventDefault()
+              setIsDraggingOverBody(true)
+            }
+          }}
+          onDragLeave={() => setIsDraggingOverBody(false)}
+          onDrop={handleBodyDrop}
+          className={cn(
+            "transition-all",
+            isDraggingOverBody && "ring-2 ring-primary border-primary bg-primary/5"
+          )}
           placeholder={
             parameterFormat === "NAMED"
-              ? "Ej: Hola {{user_name}}, te recordamos la actividad {{evento}} el día {{fecha}} en nuestra iglesia. ¡Te esperamos!"
-              : "Ej: Hola {{1}}, te recordamos la actividad {{2}} el día {{3}} en nuestra iglesia. ¡Te esperamos!"
+              ? "Ej: Hola {{user_name}}, te recordamos la actividad {{title}} el {{date_time}} en {{location}}. ¡Te esperamos!"
+              : "Ej: Hola {{1}}, te recordamos la actividad {{2}} el {{3}} en {{4}}. ¡Te esperamos!"
           }
           rows={4}
         />
@@ -566,7 +711,20 @@ export function TemplateComponentsEditor({
                   ) : null}
                 </div>
                 <Input
+                  ref={headerInputRef}
                   value={header?.text ?? ""}
+                  onDragOver={(e) => {
+                    if (e.dataTransfer.types.includes("application/x-siga-template-var")) {
+                      e.preventDefault()
+                      setIsDraggingOverHeader(true)
+                    }
+                  }}
+                  onDragLeave={() => setIsDraggingOverHeader(false)}
+                  onDrop={handleHeaderDrop}
+                  className={cn(
+                    "transition-all",
+                    isDraggingOverHeader && "ring-2 ring-primary border-primary bg-primary/5"
+                  )}
                   onChange={(event) =>
                     setHeader({
                       ...(header ?? { type: "HEADER", format: "TEXT" }),
@@ -817,12 +975,12 @@ export function TemplateComponentsEditor({
 
       {/* VISTA PREVIA WHATSAPP */}
       {previewBodyText || previewHeaderText ? (
-        <div className="rounded-lg border bg-muted/30 p-4 space-y-2">
+        <div className="rounded-lg border bg-[#efeae2] dark:bg-muted/40 p-4 space-y-2">
           <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <Eye className="h-3.5 w-3.5" />
-            Vista previa aproximada en WhatsApp
+            Vista previa en WhatsApp
           </div>
-          <div className="max-w-md rounded-xl border bg-background p-3.5 shadow-sm space-y-2 text-sm">
+          <div className="max-w-md rounded-xl rounded-tl-none border bg-background p-3.5 shadow-sm space-y-1.5 text-sm">
             {isMediaHeader ? (
               <div className="rounded-md bg-muted px-3 py-6 text-center text-xs text-muted-foreground">
                 [{HEADER_FORMAT_LABELS[header?.format || ""] ?? header?.format} adjunto]
@@ -831,14 +989,19 @@ export function TemplateComponentsEditor({
             {previewHeaderText ? (
               <p className="font-semibold text-foreground">{previewHeaderText}</p>
             ) : null}
-            <p className="whitespace-pre-wrap text-foreground/90">{previewBodyText}</p>
+            <p className="whitespace-pre-wrap text-foreground/90 leading-relaxed">
+              {previewBodyText}
+            </p>
             {footer?.text ? (
               <p className="text-xs text-muted-foreground">{footer.text}</p>
             ) : null}
+            <div className="flex justify-end text-[10px] text-muted-foreground pt-0.5">
+              12:30 p. m. ✓✓
+            </div>
             {buttons?.buttons?.length ? (
               <div className="pt-2 border-t flex flex-wrap gap-1.5">
                 {buttons.buttons.map((b, i) => (
-                  <Badge key={i} variant="outline" className="text-xs font-normal">
+                  <Badge key={i} variant="outline" className="text-xs font-normal text-primary">
                     {b.text || BUTTON_TYPE_LABELS[b.type] || b.type}
                   </Badge>
                 ))}

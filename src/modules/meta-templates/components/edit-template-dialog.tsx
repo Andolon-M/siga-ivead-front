@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
-import { Loader2 } from "lucide-react"
+import { AlertTriangle, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { Alert, AlertDescription } from "@/shared/components/ui/alert"
 import { Button } from "@/shared/components/ui/button"
@@ -14,13 +14,15 @@ import {
   validateTemplateFormState,
   type MetaTemplateFormState,
 } from "./template-form.utils"
-import type { MetaTemplate, UpdateMetaTemplateData } from "../types"
+import type { MetaTemplate, TemplateContextVariable, UpdateMetaTemplateData } from "../types"
 
 interface EditTemplateDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   template: MetaTemplate | null
   onSubmit: (templateId: string, payload: UpdateMetaTemplateData) => Promise<void>
+  contextVariables?: TemplateContextVariable[]
+  previewData?: Record<string, string>
 }
 
 const CATEGORIES = [
@@ -29,7 +31,14 @@ const CATEGORIES = [
   { value: "AUTHENTICATION", label: "Autenticación (códigos)" },
 ]
 
-export function EditTemplateDialog({ open, onOpenChange, template, onSubmit }: EditTemplateDialogProps) {
+export function EditTemplateDialog({
+  open,
+  onOpenChange,
+  template,
+  onSubmit,
+  contextVariables,
+  previewData,
+}: EditTemplateDialogProps) {
   const [form, setForm] = useState<MetaTemplateFormState | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
@@ -118,9 +127,21 @@ export function EditTemplateDialog({ open, onOpenChange, template, onSubmit }: E
               </div>
             </div>
 
+            {template?.status === "APPROVED" ? (
+              <Alert className="border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300">
+                <AlertTriangle className="h-4 w-4" />
+                <AlertDescription className="text-xs">
+                  Esta plantilla ya está aprobada en Meta. Si la modificas volverá a estado{" "}
+                  <strong>En revisión</strong> (Meta limita a 1 edición cada 24h) y afectará a otras actividades que la usen.
+                </AlertDescription>
+              </Alert>
+            ) : null}
+
             <TemplateComponentsEditor
               value={form.components}
               parameterFormat={form.parameterFormat}
+              contextVariables={contextVariables}
+              previewData={previewData}
               onChange={(components) =>
                 setForm((current) => (current ? { ...current, components } : current))
               }

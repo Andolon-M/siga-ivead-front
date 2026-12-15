@@ -40,6 +40,13 @@ export interface MetaTemplatesListPayload {
 
 export type MetaParameterFormat = "POSITIONAL" | "NAMED"
 
+export interface TemplateContextVariable {
+  name: string
+  label: string
+  sample: string
+  positionalIndex?: number
+}
+
 export interface MetaTemplateNamedParamExample {
   param_name: string
   example: string

@@ -84,6 +84,7 @@ export const API_ENDPOINTS = {
       `/events/${eventId}/attendees/${attendanceId}/qr`,
     FINANCIAL_SUMMARY: (eventId: string | number) => `/events/${eventId}/financial-summary`,
     PAYMENTS: (eventId: string | number) => `/events/${eventId}/payments`,
+    REMINDERS: (eventId: string | number) => `/events/${eventId}/reminders`,
   },
   
   // Ministries

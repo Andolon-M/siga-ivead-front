@@ -40,8 +40,8 @@ import { Separator } from "@/shared/components/ui/separator"
 import { Switch } from "@/shared/components/ui/switch"
 import { Textarea } from "@/shared/components/ui/textarea"
 import { usePermission } from "@/shared/hooks/use-permission"
-import { settingsService } from "@/modules/settings/services/settings.service"
-import type { AvailableMetaTemplate } from "@/modules/settings/types"
+import { WhatsAppTemplatePicker } from "@/modules/meta-templates/components/whatsapp-template-picker"
+import type { TemplateContextVariable } from "@/modules/meta-templates/types"
 import { calendarService } from "../services/calendar.service"
 import {
   AUDIENCE_TARGET_TYPE_LABELS,
@@ -210,8 +210,7 @@ export function InternalMeetingFormDialog({
   const [readOnlyReminders, setReadOnlyReminders] = useState<CalendarReminderItem[]>([])
   const [customOffsetValue, setCustomOffsetValue] = useState("48")
   const [customOffsetUnit, setCustomOffsetUnit] = useState<"hours" | "minutes">("hours")
-  const [customNotificationKey, setCustomNotificationKey] = useState("CALENDAR_REMINDER_24H")
-  const [metaTemplates, setMetaTemplates] = useState<AvailableMetaTemplate[]>([])
+  const [customNotificationKey, setCustomNotificationKey] = useState("recordatorio_reunion")
 
   // Validación y envío
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -245,18 +244,6 @@ export function InternalMeetingFormDialog({
 
         if (!entry && isMinistryRequired && meta.manageable_ministry_ids.length === 1) {
           setMinistryId(meta.manageable_ministry_ids[0])
-        }
-
-        // Plantillas reales aprobadas en Meta (consulta en vivo, falla en silencio)
-        const templates = await settingsService.getAvailableMetaTemplates()
-        if (active) {
-          const approved = templates.filter(
-            (t) => (t.status ?? "APPROVED").toUpperCase() === "APPROVED"
-          )
-          setMetaTemplates(approved)
-          if (approved.some((t) => t.name === "recordatorio_reunion")) {
-            setCustomNotificationKey("recordatorio_reunion")
-          }
         }
       } catch (err) {
         console.error("Error al cargar catálogos para reunión interna:", err)
@@ -477,6 +464,72 @@ export function InternalMeetingFormDialog({
     if (!isMinistryRequired) return ministries
     return ministries.filter((m) => manageableMinistryIds.includes(String(m.id)))
   }, [isMinistryRequired, ministries, manageableMinistryIds])
+
+  const { meetingContextVariables, meetingPreviewData } = useMemo(() => {
+    const meetingTitle = title.trim() || "Reunión de Planeación"
+    const parsedStart = startAt ? new Date(startAt) : null
+    const dateStr =
+      parsedStart && !Number.isNaN(parsedStart.getTime())
+        ? new Intl.DateTimeFormat("es-CO", {
+            weekday: "long",
+            day: "numeric",
+            month: "long",
+          }).format(parsedStart)
+        : "sábado 20 de diciembre"
+    const timeStr =
+      parsedStart && !Number.isNaN(parsedStart.getTime())
+        ? new Intl.DateTimeFormat("es-CO", {
+            hour: "numeric",
+            minute: "2-digit",
+            hour12: true,
+          }).format(parsedStart)
+        : "5:00 p. m."
+    const dateTimeStr = `${dateStr} a las ${timeStr}`
+    const selectedVenueName =
+      venueSelection !== EXTERNAL_VENUE_VALUE
+        ? venueOptions.find((v) => String(v.id) === venueSelection)?.name
+        : undefined
+    const locationStr = selectedVenueName || externalLocation.trim() || "Salón 2"
+    const selectedMinistryName =
+      ministryId !== NO_MINISTRY_VALUE
+        ? ministries.find((m) => String(m.id) === ministryId)?.name
+        : undefined
+    const ministryStr = selectedMinistryName || "General"
+
+    const vars: TemplateContextVariable[] = [
+      { name: "user_name", label: "Nombre", sample: "Juan", positionalIndex: 1 },
+      { name: "title", label: "Título de la reunión", sample: meetingTitle, positionalIndex: 2 },
+      { name: "date_time", label: "Fecha y hora", sample: dateTimeStr, positionalIndex: 3 },
+      { name: "location", label: "Lugar / Espacio", sample: locationStr, positionalIndex: 4 },
+      { name: "date", label: "Solo fecha", sample: dateStr },
+      { name: "time", label: "Solo hora", sample: timeStr },
+      { name: "ministry_name", label: "Ministerio", sample: ministryStr },
+    ]
+
+    const data: Record<string, string> = {
+      "1": "Juan",
+      "2": meetingTitle,
+      "3": dateTimeStr,
+      "4": locationStr,
+      user_name: "Juan",
+      first_name: "Juan",
+      nombre: "Juan",
+      title: meetingTitle,
+      evento: meetingTitle,
+      date_time: dateTimeStr,
+      fecha_hora: dateTimeStr,
+      date: dateStr,
+      fecha: dateStr,
+      time: timeStr,
+      hora: timeStr,
+      location: locationStr,
+      lugar: locationStr,
+      ministry_name: ministryStr,
+      ministerio: ministryStr,
+    }
+
+    return { meetingContextVariables: vars, meetingPreviewData: data }
+  }, [title, startAt, venueSelection, venueOptions, externalLocation, ministryId, ministries])
 
   const clearFieldError = (field: string) => {
     setErrors((prev) => {
@@ -1459,43 +1512,16 @@ export function InternalMeetingFormDialog({
                       </SelectContent>
                     </Select>
                   </div>
-                  <div className="sm:col-span-2 space-y-1 min-w-0">
-                    <Label className="text-xs">Plantilla de WhatsApp (Meta)</Label>
-                    {metaTemplates.length > 0 ? (
-                      <Select
-                        value={
-                          metaTemplates.some((t) => t.name === customNotificationKey)
-                            ? customNotificationKey
-                            : "__CUSTOM__"
-                        }
-                        onValueChange={(val) => {
-                          setCustomNotificationKey(val === "__CUSTOM__" ? "" : val)
-                        }}
-                        disabled={submitting}
-                      >
-                        <SelectTrigger className="w-full min-w-0 [&>span]:truncate">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {metaTemplates.map((tpl) => (
-                            <SelectItem key={tpl.id} value={tpl.name}>
-                              {tpl.name}
-                            </SelectItem>
-                          ))}
-                          <SelectItem value="__CUSTOM__">Escribir otra clave...</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    ) : (
-                      <Input
-                        value={customNotificationKey}
-                        onChange={(e) =>
-                          setCustomNotificationKey(e.target.value.toUpperCase())
-                        }
-                        placeholder="nombre_plantilla_meta"
-                        className="font-mono text-xs"
-                        disabled={submitting}
-                      />
-                    )}
+                  <div className="sm:col-span-2 min-w-0">
+                    <WhatsAppTemplatePicker
+                      value={customNotificationKey}
+                      onChange={setCustomNotificationKey}
+                      contextVariables={meetingContextVariables}
+                      previewData={meetingPreviewData}
+                      defaultNewTemplateName={title.trim() ? `recordatorio_${title}` : "recordatorio_reunion"}
+                      label="Plantilla de WhatsApp (con vista previa de esta reunión)"
+                      disabled={submitting}
+                    />
                   </div>
                   <div className="sm:col-span-2 flex justify-end">
                     <Button
@@ -1514,19 +1540,6 @@ export function InternalMeetingFormDialog({
                     </Button>
                   </div>
                 </div>
-
-                {metaTemplates.length > 0 &&
-                  !metaTemplates.some((t) => t.name === customNotificationKey) && (
-                    <Input
-                      value={customNotificationKey}
-                      onChange={(e) =>
-                        setCustomNotificationKey(e.target.value.toUpperCase())
-                      }
-                      placeholder="Escribe el nombre exacto de la plantilla en Meta"
-                      className="font-mono text-xs bg-background"
-                      disabled={submitting}
-                    />
-                  )}
 
                 {customReminders.length > 0 && (
                   <div className="flex flex-wrap gap-2 pt-1">

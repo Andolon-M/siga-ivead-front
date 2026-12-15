@@ -15,12 +15,15 @@ import {
   validateTemplateFormState,
   type MetaTemplateFormState,
 } from "./template-form.utils"
-import type { CreateMetaTemplateData, MetaParameterFormat } from "../types"
+import type { CreateMetaTemplateData, MetaParameterFormat, TemplateContextVariable } from "../types"
 
 interface CreateTemplateDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onSubmit: (payload: CreateMetaTemplateData) => Promise<void>
+  contextVariables?: TemplateContextVariable[]
+  previewData?: Record<string, string>
+  defaultName?: string
 }
 
 const CATEGORIES = [
@@ -29,8 +32,18 @@ const CATEGORIES = [
   { value: "AUTHENTICATION", label: "Autenticación (códigos)" },
 ]
 
-export function CreateTemplateDialog({ open, onOpenChange, onSubmit }: CreateTemplateDialogProps) {
-  const [form, setForm] = useState<MetaTemplateFormState>(() => createEmptyTemplateFormState())
+export function CreateTemplateDialog({
+  open,
+  onOpenChange,
+  onSubmit,
+  contextVariables,
+  previewData,
+  defaultName,
+}: CreateTemplateDialogProps) {
+  const [form, setForm] = useState<MetaTemplateFormState>(() => ({
+    ...createEmptyTemplateFormState(),
+    ...(defaultName ? { name: sanitizeTemplateName(defaultName) } : {}),
+  }))
   const [submitting, setSubmitting] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
 
@@ -157,6 +170,8 @@ export function CreateTemplateDialog({ open, onOpenChange, onSubmit }: CreateTem
           <TemplateComponentsEditor
             value={form.components}
             parameterFormat={form.parameterFormat}
+            contextVariables={contextVariables}
+            previewData={previewData}
             onChange={(components) => setForm((current) => ({ ...current, components }))}
           />
 

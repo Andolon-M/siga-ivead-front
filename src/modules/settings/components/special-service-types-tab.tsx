@@ -50,17 +50,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/shared/components/ui/alert-dialog"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/shared/components/ui/select"
+import { WhatsAppTemplatePicker } from "@/modules/meta-templates/components/whatsapp-template-picker"
+import type { TemplateContextVariable } from "@/modules/meta-templates/types"
 import { settingsService } from "../services/settings.service"
 import {
   MEMBER_STATUS_OPTIONS,
-  type AvailableMetaTemplate,
   type SettingsMemberStatus,
   type SpecialServiceType,
 } from "../types"
@@ -168,13 +162,11 @@ export function SpecialServiceTypesTab({
   const [error, setError] = useState<string | null>(null)
   const [searchTerm, setSearchTerm] = useState("")
   const [togglingLandingIds, setTogglingLandingIds] = useState<Record<string, boolean>>({})
-  const [availableMetaTemplates, setAvailableMetaTemplates] = useState<AvailableMetaTemplate[]>([])
 
   // Modal crear/editar
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingType, setEditingType] = useState<SpecialServiceType | null>(null)
   const [formState, setFormState] = useState<SpecialServiceFormState>(INITIAL_FORM_STATE)
-  const [useManualNotificationKey, setUseManualNotificationKey] = useState(false)
   const [imageFile, setImageFile] = useState<File | null>(null)
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null)
   const [removeImage, setRemoveImage] = useState(false)
@@ -202,7 +194,6 @@ export function SpecialServiceTypesTab({
 
   useEffect(() => {
     loadTypes()
-    void settingsService.getAvailableMetaTemplates().then(setAvailableMetaTemplates)
   }, [loadTypes])
 
   // Limpiar ObjectURL al desmontar o cambiar archivo
@@ -238,10 +229,48 @@ export function SpecialServiceTypesTab({
     return Math.floor(h) * 60 + Math.floor(m)
   }, [formState.reminder_hours, formState.reminder_minutes])
 
+  const { specialContextVariables, specialPreviewData } = useMemo(() => {
+    const serviceTitle = formState.name.trim() || "Culto Especial"
+    const dateStr = "domingo 28 de diciembre"
+    const timeStr = "9:00 a. m."
+    const dateTimeStr = `${dateStr} a las ${timeStr}`
+    const locationStr = "Templo Principal"
+
+    const vars: TemplateContextVariable[] = [
+      { name: "user_name", label: "Nombre", sample: "Juan", positionalIndex: 1 },
+      { name: "title", label: "Nombre del culto", sample: serviceTitle, positionalIndex: 2 },
+      { name: "date_time", label: "Fecha y hora", sample: dateTimeStr, positionalIndex: 3 },
+      { name: "location", label: "Lugar", sample: locationStr, positionalIndex: 4 },
+      { name: "date", label: "Solo fecha", sample: dateStr },
+      { name: "time", label: "Solo hora", sample: timeStr },
+    ]
+
+    const data: Record<string, string> = {
+      "1": "Juan",
+      "2": serviceTitle,
+      "3": dateTimeStr,
+      "4": locationStr,
+      user_name: "Juan",
+      first_name: "Juan",
+      nombre: "Juan",
+      title: serviceTitle,
+      evento: serviceTitle,
+      date_time: dateTimeStr,
+      fecha_hora: dateTimeStr,
+      date: dateStr,
+      fecha: dateStr,
+      time: timeStr,
+      hora: timeStr,
+      location: locationStr,
+      lugar: locationStr,
+    }
+
+    return { specialContextVariables: vars, specialPreviewData: data }
+  }, [formState.name])
+
   const handleOpenCreate = () => {
     setEditingType(null)
     setFormState(INITIAL_FORM_STATE)
-    setUseManualNotificationKey(false)
     setImageFile(null)
     setImagePreviewUrl(null)
     setRemoveImage(false)
@@ -261,13 +290,8 @@ export function SpecialServiceTypesTab({
         : ""
 
     const existingKey = item.notification_key ?? ""
-    const isCustomKey =
-      Boolean(existingKey) &&
-      availableMetaTemplates.length > 0 &&
-      !availableMetaTemplates.some((tpl) => tpl.name === existingKey)
 
     setEditingType(item)
-    setUseManualNotificationKey(isCustomKey)
     setFormState({
       name: item.name,
       slug: item.slug,
@@ -1007,112 +1031,21 @@ export function SpecialServiceTypesTab({
                 </div>
               </div>
 
-              {/* Plantilla de WhatsApp (Meta) */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <Label htmlFor="sst-notification-key">
-                    Plantilla de WhatsApp (opcional)
-                  </Label>
-                  {availableMetaTemplates.length > 0 && (
-                    <Badge variant="secondary" className="text-[11px] font-normal">
-                      {availableMetaTemplates.length} aprobadas en Meta
-                    </Badge>
-                  )}
-                </div>
-
-                {availableMetaTemplates.length > 0 ? (
-                  <>
-                    <Select
-                      value={
-                        useManualNotificationKey
-                          ? "__MANUAL__"
-                          : formState.notification_key
-                            ? availableMetaTemplates.some(
-                                (tpl) => tpl.name === formState.notification_key
-                              )
-                              ? formState.notification_key
-                              : "__MANUAL__"
-                            : "__NONE__"
-                      }
-                      onValueChange={(val) => {
-                        if (val === "__NONE__") {
-                          setUseManualNotificationKey(false)
-                          setFormState((prev) => ({ ...prev, notification_key: "" }))
-                        } else if (val === "__MANUAL__") {
-                          setUseManualNotificationKey(true)
-                          setFormState((prev) => ({
-                            ...prev,
-                            notification_key: availableMetaTemplates.some(
-                              (tpl) => tpl.name === prev.notification_key
-                            )
-                              ? ""
-                              : prev.notification_key,
-                          }))
-                        } else {
-                          setUseManualNotificationKey(false)
-                          setFormState((prev) => ({ ...prev, notification_key: val }))
-                        }
-                      }}
-                    >
-                      <SelectTrigger id="sst-notification-key" className="w-full min-w-0">
-                        <SelectValue
-                          className="truncate"
-                          placeholder="Selecciona una plantilla aprobada de Meta..."
-                        />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__NONE__">Sin plantilla asignada</SelectItem>
-                        {availableMetaTemplates.map((tpl) => (
-                          <SelectItem key={`${tpl.id}-${tpl.language}`} value={tpl.name}>
-                            {tpl.name} ({tpl.language})
-                          </SelectItem>
-                        ))}
-                        <SelectItem value="__MANUAL__">
-                          Escribir nombre manualmente...
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
-
-                    {(useManualNotificationKey ||
-                      (Boolean(formState.notification_key) &&
-                        !availableMetaTemplates.some(
-                          (tpl) => tpl.name === formState.notification_key
-                        ))) && (
-                      <Input
-                        placeholder="Ej: recordatorio_culto_especial"
-                        value={formState.notification_key}
-                        onChange={(e) =>
-                          setFormState((prev) => ({
-                            ...prev,
-                            notification_key: e.target.value,
-                          }))
-                        }
-                        maxLength={100}
-                        className="font-mono text-xs"
-                      />
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <Input
-                      id="sst-notification-key"
-                      placeholder="Ej: recordatorio_culto_especial"
-                      value={formState.notification_key}
-                      onChange={(e) =>
-                        setFormState((prev) => ({
-                          ...prev,
-                          notification_key: e.target.value,
-                        }))
-                      }
-                      maxLength={100}
-                      className="font-mono text-xs"
-                    />
-                    <p className="text-[11px] text-muted-foreground">
-                      No se detectaron plantillas de Meta disponibles; puedes ingresar el nombre de la plantilla manualmente.
-                    </p>
-                  </>
-                )}
-              </div>
+              {/* Plantilla de WhatsApp (Meta) con vista previa y editor contextual */}
+              <WhatsAppTemplatePicker
+                value={formState.notification_key}
+                onChange={(nextName) =>
+                  setFormState((prev) => ({ ...prev, notification_key: nextName }))
+                }
+                contextVariables={specialContextVariables}
+                previewData={specialPreviewData}
+                defaultNewTemplateName={
+                  formState.name.trim() ? `anuncio_${formState.name}` : "anuncio_culto_especial"
+                }
+                label="Plantilla de WhatsApp (opcional)"
+                allowEmpty
+                emptyLabel="Sin plantilla asignada"
+              />
 
               {/* Audiencia por defecto */}
               <div className="space-y-3 rounded-lg border p-3.5">
