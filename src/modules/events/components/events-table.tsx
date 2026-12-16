@@ -32,7 +32,7 @@ import {
   XCircle,
   Loader2,
 } from "lucide-react"
-import { formatDateShort } from "@/shared/lib/date-utils"
+import { formatLocalDateShort, formatLocalTimeShort } from "@/shared/lib/date-utils"
 import type { Event, EventStatus } from "../types"
 import { EVENT_STATUS_LABELS, getAvailableStatusTransitions } from "../types"
 
@@ -161,18 +161,23 @@ export function EventsTable({
                           {event.next_session_date ? (
                             <>
                               <span className="text-sm font-medium">
-                                {formatDateShort(event.next_session_date)}
+                                {formatLocalDateShort(event.next_session_date)}
                               </span>
                               <span className="text-xs text-muted-foreground">
-                                {event.sessions_count
-                                  ? `${event.sessions_count} ${event.sessions_count === 1 ? "sesión" : "sesiones"}`
-                                  : "Próxima sesión"}
+                                {[
+                                  formatLocalTimeShort(event.next_session_date),
+                                  event.sessions_count
+                                    ? `${event.sessions_count} ${event.sessions_count === 1 ? "sesión" : "sesiones"}`
+                                    : "Próxima sesión",
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
                               </span>
                             </>
                           ) : event.created_at ? (
                             <>
                               <span className="text-sm">
-                                {formatDateShort(event.created_at)}
+                                {formatLocalDateShort(event.created_at)}
                               </span>
                               <span className="text-xs text-muted-foreground">
                                 Sin sesiones

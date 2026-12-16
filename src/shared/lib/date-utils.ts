@@ -94,6 +94,41 @@ export function formatDateShort(dateString: string, locale: string = "es-CO"): s
 }
 
 /**
+ * Formatea un timestamp ISO completo (con hora) en la zona horaria local del usuario.
+ * Usar para campos DateTime reales como sesiones de eventos, reuniones o created_at
+ * (NO usar formatDateShort porque ese corta el string en UTC).
+ */
+export function formatLocalDateShort(dateString: string, locale: string = "es-CO"): string {
+  try {
+    const date = new Date(dateString)
+    if (Number.isNaN(date.getTime())) return dateString
+    return date.toLocaleDateString(locale, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    })
+  } catch {
+    return dateString
+  }
+}
+
+/**
+ * Formatea la hora de un timestamp ISO completo en la zona horaria local del usuario.
+ */
+export function formatLocalTimeShort(dateString: string, locale: string = "es-CO"): string {
+  try {
+    const date = new Date(dateString)
+    if (Number.isNaN(date.getTime())) return ""
+    return date.toLocaleTimeString(locale, {
+      hour: "numeric",
+      minute: "2-digit",
+    })
+  } catch {
+    return ""
+  }
+}
+
+/**
  * Formatea una fecha en formato numérico (ej: "06/08/2000")
  * Maneja correctamente las fechas UTC del backend
  * 
