@@ -6,15 +6,18 @@ import {
   CalendarPlus,
   Clock,
   MapPin,
+  Megaphone,
   Pencil,
   Trash2,
   Repeat,
   CalendarDays,
   Users,
 } from "lucide-react"
+import { SendServiceAnnouncementDialog } from "./send-service-announcement-dialog"
 import type { RecurringMeeting, RecurrenceType } from "../types"
 
 const RECURRENCE_LABELS: Record<RecurrenceType, string> = {
+  DAILY: "Diaria / Varios días",
   WEEKLY: "Semanal",
   BIWEEKLY: "Quincenal",
   MONTHLY: "Mensual",
@@ -49,6 +52,7 @@ export function MeetingsTemplatesTab({
   onCreateNew,
 }: MeetingsTemplatesTabProps) {
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all")
+  const [announcingService, setAnnouncingService] = useState<RecurringMeeting | null>(null)
 
   const filtered = meetings.filter((m) => {
     if (statusFilter === "active") return m.is_active
@@ -165,15 +169,26 @@ export function MeetingsTemplatesTab({
 
                     <div className="flex items-center gap-1">
                       {meeting.is_active && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => onSchedule(meeting)}
-                          title="Agendar fechas para este servicio"
-                        >
-                          <CalendarPlus className="h-3.5 w-3.5 mr-1.5" />
-                          Agendar
-                        </Button>
+                        <>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setAnnouncingService(meeting)}
+                            title="Enviar aviso manual por WhatsApp con el horario y enlace"
+                          >
+                            <Megaphone className="h-3.5 w-3.5 mr-1.5 text-primary" />
+                            Enviar aviso
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => onSchedule(meeting)}
+                            title="Agendar fechas para este servicio"
+                          >
+                            <CalendarPlus className="h-3.5 w-3.5 mr-1.5" />
+                            Agendar
+                          </Button>
+                        </>
                       )}
                       <Button
                         variant="ghost"
@@ -199,6 +214,14 @@ export function MeetingsTemplatesTab({
           })}
         </div>
       )}
+
+      <SendServiceAnnouncementDialog
+        open={Boolean(announcingService)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setAnnouncingService(null)
+        }}
+        service={announcingService}
+      />
     </div>
   )
 }

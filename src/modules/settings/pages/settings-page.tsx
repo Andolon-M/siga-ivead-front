@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom"
 import {
   Building2,
   Eye,
+  FlaskConical,
   KeyRound,
   Settings,
   Sparkles,
@@ -20,17 +21,20 @@ import { VenuesTab } from "../components/venues-tab"
 import { SpecialServiceTypesTab } from "../components/special-service-types-tab"
 import { MinistryRolesTab } from "../components/ministry-roles-tab"
 import { ApiTokensTab } from "../components/api-tokens-tab"
+import { TestRecipientsTab } from "../components/test-recipients-tab"
 
 type SettingsTabKey =
   | "venues"
   | "special-services"
   | "ministry-roles"
+  | "test-recipients"
   | "api-tokens"
 
 const VALID_TABS = new Set<SettingsTabKey>([
   "venues",
   "special-services",
   "ministry-roles",
+  "test-recipients",
   "api-tokens",
 ])
 
@@ -45,6 +49,7 @@ export function SettingsPage() {
   const [venuesCount, setVenuesCount] = useState<number | null>(null)
   const [specialTypesCount, setSpecialTypesCount] = useState<number | null>(null)
   const [ministryRolesCount, setMinistryRolesCount] = useState<number | null>(null)
+  const [testRecipientsCount, setTestRecipientsCount] = useState<number | null>(null)
   const [activeTokensCount, setActiveTokensCount] = useState<number | null>(null)
 
   const handleTabChange = useCallback(
@@ -83,7 +88,7 @@ export function SettingsPage() {
 
       {/* Pestañas del Centro de Configuración */}
       <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">
-        <TabsList className="grid grid-cols-2 lg:grid-cols-4 w-full h-auto p-1 bg-muted rounded-xl gap-1">
+        <TabsList className="grid grid-cols-2 lg:grid-cols-5 w-full h-auto p-1 bg-muted rounded-xl gap-1">
           <TabsTrigger value="venues" className="py-2.5 gap-2 text-xs sm:text-sm">
             <Building2 className="h-4 w-4 shrink-0" />
             <span className="truncate">Espacios</span>
@@ -114,6 +119,16 @@ export function SettingsPage() {
             )}
           </TabsTrigger>
 
+          <TabsTrigger value="test-recipients" className="py-2.5 gap-2 text-xs sm:text-sm">
+            <FlaskConical className="h-4 w-4 shrink-0" />
+            <span className="truncate">Usuarios de prueba</span>
+            {testRecipientsCount !== null && (
+              <Badge variant="secondary" className="ml-0.5 px-1.5 py-0 text-[10px]">
+                {testRecipientsCount}
+              </Badge>
+            )}
+          </TabsTrigger>
+
           <TabsTrigger value="api-tokens" className="py-2.5 gap-2 text-xs sm:text-sm">
             <KeyRound className="h-4 w-4 shrink-0" />
             <span className="truncate">Integraciones / SARA</span>
@@ -140,6 +155,13 @@ export function SettingsPage() {
           <MinistryRolesTab
             canManage={canManage}
             onCountChange={setMinistryRolesCount}
+          />
+        </TabsContent>
+
+        <TabsContent value="test-recipients" className="mt-0">
+          <TestRecipientsTab
+            canManage={canManage}
+            onCountChange={setTestRecipientsCount}
           />
         </TabsContent>
 

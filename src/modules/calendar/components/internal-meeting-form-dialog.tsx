@@ -6,11 +6,13 @@ import {
   Loader2,
   Lock,
   MapPin,
+  Pencil,
   Plus,
   Search,
   Trash2,
   UserPlus,
   Users,
+  X,
 } from "lucide-react"
 import { Alert, AlertDescription } from "@/shared/components/ui/alert"
 import { Badge } from "@/shared/components/ui/badge"
@@ -37,9 +39,15 @@ import {
   SelectValue,
 } from "@/shared/components/ui/select"
 import { Separator } from "@/shared/components/ui/separator"
-import { Switch } from "@/shared/components/ui/switch"
 import { Textarea } from "@/shared/components/ui/textarea"
 import { usePermission } from "@/shared/hooks/use-permission"
+import {
+  computeEndDateFromDuration,
+  durationFromRange,
+  formatCalculatedEndLabel,
+  getDurationMinutes,
+  type DurationUnit,
+} from "@/shared/utils/duration.utils"
 import { WhatsAppTemplatePicker } from "@/modules/meta-templates/components/whatsapp-template-picker"
 import type { TemplateContextVariable } from "@/modules/meta-templates/types"
 import { calendarService } from "../services/calendar.service"
@@ -99,15 +107,12 @@ const AUDIENCE_TARGET_OPTIONS: CalendarAudienceTargetType[] = [
   "MEMBER",
 ]
 
-const DEFAULT_REMINDER_24H: ReminderConfigInput = {
-  offset_minutes: 1440,
-  notification_key: "CALENDAR_REMINDER_24H",
-}
+const DEFAULT_MEETING_TEMPLATE_KEY = "recordatorio_reunion"
 
-const DEFAULT_REMINDER_2H: ReminderConfigInput = {
-  offset_minutes: 120,
-  notification_key: "CALENDAR_REMINDER_2H",
-}
+const DEFAULT_MEETING_REMINDERS: ReminderConfigInput[] = [
+  { offset_minutes: 1440, notification_key: DEFAULT_MEETING_TEMPLATE_KEY },
+  { offset_minutes: 120, notification_key: DEFAULT_MEETING_TEMPLATE_KEY },
+]
 
 function formatReminderOffset(minutes: number): string {
   if (minutes === 0) return "Al inicio"
@@ -183,7 +188,8 @@ export function InternalMeetingFormDialog({
   const [title, setTitle] = useState("")
   const [description, setDescription] = useState("")
   const [startAt, setStartAt] = useState("")
-  const [endAt, setEndAt] = useState("")
+  const [durationValue, setDurationValue] = useState("1")
+  const [durationUnit, setDurationUnit] = useState<DurationUnit>("hours")
   const [venueSelection, setVenueSelection] = useState<string>(EXTERNAL_VENUE_VALUE)
   const [externalLocation, setExternalLocation] = useState("")
   const [blockingLevel, setBlockingLevel] =
@@ -203,14 +209,14 @@ export function InternalMeetingFormDialog({
   const [searchingMembers, setSearchingMembers] = useState(false)
   const [memberLabelCache, setMemberLabelCache] = useState<Record<string, string>>({})
 
-  // Recordatorios automáticos (WhatsApp)
-  const [enableReminder24h, setEnableReminder24h] = useState(true)
-  const [enableReminder2h, setEnableReminder2h] = useState(true)
-  const [customReminders, setCustomReminders] = useState<ReminderConfigInput[]>([])
+  // Recordatorios automáticos (WhatsApp) — lista única unificada
+  const [reminders, setReminders] = useState<ReminderConfigInput[]>(DEFAULT_MEETING_REMINDERS)
   const [readOnlyReminders, setReadOnlyReminders] = useState<CalendarReminderItem[]>([])
-  const [customOffsetValue, setCustomOffsetValue] = useState("48")
-  const [customOffsetUnit, setCustomOffsetUnit] = useState<"hours" | "minutes">("hours")
-  const [customNotificationKey, setCustomNotificationKey] = useState("recordatorio_reunion")
+  const [reminderFormOpen, setReminderFormOpen] = useState(false)
+  const [editingReminderIndex, setEditingReminderIndex] = useState<number | null>(null)
+  const [reminderOffsetValue, setReminderOffsetValue] = useState("24")
+  const [reminderOffsetUnit, setReminderOffsetUnit] = useState<"hours" | "minutes">("hours")
+  const [reminderTemplateKey, setReminderTemplateKey] = useState(DEFAULT_MEETING_TEMPLATE_KEY)
 
   // Validación y envío
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -278,7 +284,9 @@ export function InternalMeetingFormDialog({
       setTitle(entry.title || "")
       setDescription(entry.description || "")
       setStartAt(isoToDateTimeLocal(entry.start_at))
-      setEndAt(isoToDateTimeLocal(entry.end_at))
+      const initialDuration = durationFromRange(entry.start_at, entry.end_at, 1)
+      setDurationValue(initialDuration.value)
+      setDurationUnit(initialDuration.unit)
       setVenueSelection(entry.venue_id ? String(entry.venue_id) : EXTERNAL_VENUE_VALUE)
       setExternalLocation(entry.external_location || "")
       setBlockingLevel(entry.blocking_level || "ESPACIO_COMPLETO")
@@ -304,48 +312,23 @@ export function InternalMeetingFormDialog({
         const locked = list.filter(
           (r) => r.status === "ENVIADO" || r.status === "PROCESANDO"
         )
-        const pending = list.filter((r) => r.status === "PENDIENTE")
-
-        const has24h = pending.some(
-          (r) =>
-            r.offset_minutes === DEFAULT_REMINDER_24H.offset_minutes &&
-            r.notification_key === DEFAULT_REMINDER_24H.notification_key
-        )
-        const has2h = pending.some(
-          (r) =>
-            r.offset_minutes === DEFAULT_REMINDER_2H.offset_minutes &&
-            r.notification_key === DEFAULT_REMINDER_2H.notification_key
-        )
-        const extras = pending
-          .filter(
-            (r) =>
-              !(
-                r.offset_minutes === DEFAULT_REMINDER_24H.offset_minutes &&
-                r.notification_key === DEFAULT_REMINDER_24H.notification_key
-              ) &&
-              !(
-                r.offset_minutes === DEFAULT_REMINDER_2H.offset_minutes &&
-                r.notification_key === DEFAULT_REMINDER_2H.notification_key
-              )
-          )
+        const pending = list
+          .filter((r) => r.status === "PENDIENTE")
           .map((r) => ({
             offset_minutes: r.offset_minutes,
             notification_key: r.notification_key,
           }))
+          .sort((a, b) => b.offset_minutes - a.offset_minutes)
 
         setReadOnlyReminders(locked)
-        setEnableReminder24h(has24h)
-        setEnableReminder2h(has2h)
-        setCustomReminders(extras)
+        setReminders(pending)
       }
 
       if (Array.isArray(entry.reminders)) {
         applyReminders(entry.reminders)
       } else {
         setReadOnlyReminders([])
-        setEnableReminder24h(false)
-        setEnableReminder2h(false)
-        setCustomReminders([])
+        setReminders([])
         void calendarService
           .getEntryReminders(entry.id)
           .then(applyReminders)
@@ -355,7 +338,8 @@ export function InternalMeetingFormDialog({
       setTitle("")
       setDescription("")
       setStartAt("")
-      setEndAt("")
+      setDurationValue("1")
+      setDurationUnit("hours")
       setVenueSelection(EXTERNAL_VENUE_VALUE)
       setExternalLocation("")
       setBlockingLevel("INFORMATIVO")
@@ -365,13 +349,13 @@ export function InternalMeetingFormDialog({
       setStatus("ACTIVO")
       setAudienceRules([])
       setReadOnlyReminders([])
-      setEnableReminder24h(true)
-      setEnableReminder2h(true)
-      setCustomReminders([])
+      setReminders([...DEFAULT_MEETING_REMINDERS])
     }
-    setCustomOffsetValue("48")
-    setCustomOffsetUnit("hours")
-    setCustomNotificationKey("CALENDAR_REMINDER_24H")
+    setReminderFormOpen(false)
+    setEditingReminderIndex(null)
+    setReminderOffsetValue("24")
+    setReminderOffsetUnit("hours")
+    setReminderTemplateKey(DEFAULT_MEETING_TEMPLATE_KEY)
   }, [open, entry])
 
   // Resolver nombres legibles para reglas MEMBER existentes al editar
@@ -615,22 +599,15 @@ export function InternalMeetingFormDialog({
 
     if (!startAt) {
       nextErrors.startAt = "La fecha y hora de inicio es requerida"
+    } else if (Number.isNaN(new Date(startAt).getTime())) {
+      nextErrors.startAt = "La fecha de inicio no es válida"
     }
-    if (!endAt) {
-      nextErrors.endAt = "La fecha y hora de fin es requerida"
-    }
-    if (startAt && endAt) {
-      const start = new Date(startAt)
-      const end = new Date(endAt)
-      if (Number.isNaN(start.getTime())) {
-        nextErrors.startAt = "La fecha de inicio no es válida"
-      }
-      if (Number.isNaN(end.getTime())) {
-        nextErrors.endAt = "La fecha de fin no es válida"
-      }
-      if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && end <= start) {
-        nextErrors.endAt = "La fecha y hora de fin debe ser posterior a la de inicio"
-      }
+
+    const durationMins = getDurationMinutes(durationValue, durationUnit)
+    if (!durationMins) {
+      nextErrors.duration = "Ingresa una duración mayor a 0"
+    } else if (durationMins > 60 * 24 * 14) {
+      nextErrors.duration = "La duración no puede superar los 14 días"
     }
 
     if (expectedAttendees.trim() !== "") {
@@ -686,44 +663,30 @@ export function InternalMeetingFormDialog({
 
     const isExternal = venueSelection === EXTERNAL_VENUE_VALUE
 
-    const is24hLocked = readOnlyReminders.some(
-      (r) =>
-        r.offset_minutes === DEFAULT_REMINDER_24H.offset_minutes &&
-        r.notification_key === DEFAULT_REMINDER_24H.notification_key
-    )
-    const is2hLocked = readOnlyReminders.some(
-      (r) =>
-        r.offset_minutes === DEFAULT_REMINDER_2H.offset_minutes &&
-        r.notification_key === DEFAULT_REMINDER_2H.notification_key
-    )
+    const remindersPayload: ReminderConfigInput[] = reminders.map((item) => ({
+      offset_minutes: item.offset_minutes,
+      notification_key: item.notification_key,
+    }))
 
-    const remindersPayload: ReminderConfigInput[] = []
-    if (enableReminder24h && !is24hLocked) {
-      remindersPayload.push({ ...DEFAULT_REMINDER_24H })
-    }
-    if (enableReminder2h && !is2hLocked) {
-      remindersPayload.push({ ...DEFAULT_REMINDER_2H })
-    }
-    for (const item of customReminders) {
-      const exists = remindersPayload.some(
-        (existing) =>
-          existing.offset_minutes === item.offset_minutes &&
-          existing.notification_key === item.notification_key
-      )
-      if (!exists) {
-        remindersPayload.push(item)
-      }
-    }
+    const computedEnd = computeEndDateFromDuration(startAt, durationValue, durationUnit)
+    if (!computedEnd) return
+
+    const selectedVenueForSubmit = isExternal
+      ? null
+      : venueOptions.find((v) => String(v.id) === venueSelection) ?? null
+    const effectiveBlockingLevel: CalendarBlockingLevel = selectedVenueForSubmit?.is_virtual
+      ? "INFORMATIVO"
+      : blockingLevel
 
     const payload: CreateInternalMeetingRequest = {
       source_type: "REUNION_INTERNA",
       title: title.trim(),
       description: description.trim() || null,
       start_at: dateTimeLocalToIso(startAt),
-      end_at: dateTimeLocalToIso(endAt),
+      end_at: computedEnd.toISOString(),
       venue_id: isExternal ? null : venueSelection,
       external_location: isExternal ? externalLocation.trim() || null : null,
-      blocking_level: blockingLevel,
+      blocking_level: effectiveBlockingLevel,
       expected_attendees:
         expectedAttendees.trim() !== "" ? Number(expectedAttendees) : null,
       ministry_id: ministryId === NO_MINISTRY_VALUE ? null : ministryId,
@@ -797,66 +760,78 @@ export function InternalMeetingFormDialog({
     }
   }
 
-  const is24hLocked = readOnlyReminders.some(
-    (r) =>
-      r.offset_minutes === DEFAULT_REMINDER_24H.offset_minutes &&
-      r.notification_key === DEFAULT_REMINDER_24H.notification_key
-  )
-  const is2hLocked = readOnlyReminders.some(
-    (r) =>
-      r.offset_minutes === DEFAULT_REMINDER_2H.offset_minutes &&
-      r.notification_key === DEFAULT_REMINDER_2H.notification_key
-  )
+  const resetReminderForm = () => {
+    setReminderFormOpen(false)
+    setEditingReminderIndex(null)
+    setReminderOffsetValue("24")
+    setReminderOffsetUnit("hours")
+    setReminderTemplateKey(DEFAULT_MEETING_TEMPLATE_KEY)
+  }
 
-  const handleAddCustomReminder = () => {
-    const rawNum = Number(customOffsetValue)
-    if (!Number.isFinite(rawNum) || rawNum < 0) return
+  const openCreateReminderForm = () => {
+    setEditingReminderIndex(null)
+    setReminderOffsetValue("24")
+    setReminderOffsetUnit("hours")
+    setReminderTemplateKey(DEFAULT_MEETING_TEMPLATE_KEY)
+    setReminderFormOpen(true)
+  }
+
+  const openEditReminderForm = (index: number) => {
+    const target = reminders[index]
+    if (!target) return
+    setEditingReminderIndex(index)
+    if (target.offset_minutes >= 60 && target.offset_minutes % 60 === 0) {
+      setReminderOffsetValue(String(target.offset_minutes / 60))
+      setReminderOffsetUnit("hours")
+    } else {
+      setReminderOffsetValue(String(target.offset_minutes))
+      setReminderOffsetUnit("minutes")
+    }
+    setReminderTemplateKey(target.notification_key)
+    setReminderFormOpen(true)
+  }
+
+  const handleSaveReminderItem = () => {
+    const rawNum = Number(reminderOffsetValue)
+    if (!Number.isFinite(rawNum) || rawNum <= 0 || !Number.isInteger(rawNum)) return
     const offsetMinutes =
-      customOffsetUnit === "hours" ? Math.round(rawNum * 60) : Math.round(rawNum)
-    const cleanKey = customNotificationKey
-      .trim()
-      .toUpperCase()
-      .replace(/[\s-]+/g, "_")
-      .replace(/[^A-Z0-9_]/g, "")
+      reminderOffsetUnit === "hours" ? rawNum * 60 : rawNum
+    const cleanKey = reminderTemplateKey.trim()
     if (!cleanKey) return
 
-    if (
-      offsetMinutes === DEFAULT_REMINDER_24H.offset_minutes &&
-      cleanKey === DEFAULT_REMINDER_24H.notification_key
-    ) {
-      if (!is24hLocked) setEnableReminder24h(true)
-      return
-    }
-    if (
-      offsetMinutes === DEFAULT_REMINDER_2H.offset_minutes &&
-      cleanKey === DEFAULT_REMINDER_2H.notification_key
-    ) {
-      if (!is2hLocked) setEnableReminder2h(true)
-      return
-    }
-
-    const exists =
-      customReminders.some(
-        (r) => r.offset_minutes === offsetMinutes && r.notification_key === cleanKey
+    const duplicate =
+      reminders.some(
+        (r, idx) =>
+          idx !== editingReminderIndex &&
+          r.offset_minutes === offsetMinutes &&
+          r.notification_key === cleanKey
       ) ||
       readOnlyReminders.some(
         (r) => r.offset_minutes === offsetMinutes && r.notification_key === cleanKey
       )
-    if (exists) return
+    if (duplicate) return
 
-    setCustomReminders((prev) => [
-      ...prev,
-      { offset_minutes: offsetMinutes, notification_key: cleanKey },
-    ])
+    const nextItem: ReminderConfigInput = {
+      offset_minutes: offsetMinutes,
+      notification_key: cleanKey,
+    }
+
+    setReminders((prev) =>
+      (editingReminderIndex !== null
+        ? prev.map((item, idx) => (idx === editingReminderIndex ? nextItem : item))
+        : [...prev, nextItem]
+      ).sort((a, b) => b.offset_minutes - a.offset_minutes)
+    )
+    resetReminderForm()
   }
 
-  const removeCustomReminder = (offsetMinutes: number, notificationKey: string) => {
-    setCustomReminders((prev) =>
-      prev.filter(
-        (r) =>
-          !(r.offset_minutes === offsetMinutes && r.notification_key === notificationKey)
-      )
-    )
+  const removeReminderAt = (index: number) => {
+    setReminders((prev) => prev.filter((_, idx) => idx !== index))
+    if (editingReminderIndex === index) {
+      resetReminderForm()
+    } else if (editingReminderIndex !== null && index < editingReminderIndex) {
+      setEditingReminderIndex(editingReminderIndex - 1)
+    }
   }
 
   return (
@@ -937,21 +912,51 @@ export function InternalMeetingFormDialog({
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="meeting-end-at">
-                  Fecha y hora de fin <span className="text-destructive">*</span>
+                <Label htmlFor="meeting-duration">
+                  Duración <span className="text-destructive">*</span>
                 </Label>
-                <Input
-                  id="meeting-end-at"
-                  type="datetime-local"
-                  value={endAt}
-                  onChange={(e) => {
-                    setEndAt(e.target.value)
-                    clearFieldError("endAt")
-                  }}
-                  disabled={submitting}
-                />
-                {errors.endAt && (
-                  <p className="text-xs text-destructive">{errors.endAt}</p>
+                <div className="flex gap-2">
+                  <Input
+                    id="meeting-duration"
+                    type="number"
+                    min={durationUnit === "hours" ? 0.5 : 1}
+                    step={durationUnit === "hours" ? "0.5" : "1"}
+                    placeholder={durationUnit === "hours" ? "Ej: 1" : "Ej: 45"}
+                    value={durationValue}
+                    onChange={(e) => {
+                      setDurationValue(e.target.value)
+                      clearFieldError("duration")
+                    }}
+                    disabled={submitting}
+                    className="w-24"
+                  />
+                  <Select
+                    value={durationUnit}
+                    onValueChange={(v) => {
+                      setDurationUnit(v as DurationUnit)
+                      clearFieldError("duration")
+                    }}
+                    disabled={submitting}
+                  >
+                    <SelectTrigger className="flex-1">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="hours">Horas</SelectItem>
+                      <SelectItem value="minutes">Minutos</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {(() => {
+                  const endLabel = formatCalculatedEndLabel(
+                    computeEndDateFromDuration(startAt, durationValue, durationUnit)
+                  )
+                  return endLabel ? (
+                    <p className="text-[11px] text-muted-foreground">{endLabel}</p>
+                  ) : null
+                })()}
+                {errors.duration && (
+                  <p className="text-xs text-destructive">{errors.duration}</p>
                 )}
               </div>
             </div>
@@ -964,9 +969,12 @@ export function InternalMeetingFormDialog({
                   value={venueSelection}
                   onValueChange={(val) => {
                     setVenueSelection(val)
-                    if (val === EXTERNAL_VENUE_VALUE && blockingLevel === "ESPACIO_COMPLETO") {
+                    const chosenVenue = venueOptions.find((v) => String(v.id) === val)
+                    const isNonBlockingSpace =
+                      val === EXTERNAL_VENUE_VALUE || Boolean(chosenVenue?.is_virtual)
+                    if (isNonBlockingSpace) {
                       setBlockingLevel("INFORMATIVO")
-                    } else if (val !== EXTERNAL_VENUE_VALUE && blockingLevel === "INFORMATIVO") {
+                    } else if (blockingLevel === "INFORMATIVO") {
                       setBlockingLevel("ESPACIO_COMPLETO")
                     }
                   }}
@@ -982,6 +990,7 @@ export function InternalMeetingFormDialog({
                     {venueOptions.map((venue) => (
                       <SelectItem key={String(venue.id)} value={String(venue.id)}>
                         {venue.name}
+                        {venue.is_virtual ? " (Virtual)" : ""}
                         {venue.capacity ? ` (Cap. ${venue.capacity})` : ""}
                       </SelectItem>
                     ))}
@@ -1061,28 +1070,39 @@ export function InternalMeetingFormDialog({
 
             {/* Nivel de bloqueo y Ministerio */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="meeting-blocking-level">Nivel de bloqueo</Label>
-                <Select
-                  value={blockingLevel}
-                  onValueChange={(v) => setBlockingLevel(v as CalendarBlockingLevel)}
-                  disabled={submitting}
-                >
-                  <SelectTrigger id="meeting-blocking-level">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {BLOCKING_LEVEL_OPTIONS.map((level) => (
-                      <SelectItem key={level} value={level}>
-                        {BLOCKING_LEVEL_LABELS[level]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground">
-                  {BLOCKING_LEVEL_DESCRIPTIONS[blockingLevel]}
-                </p>
-              </div>
+              {(() => {
+                const selectedVenue =
+                  venueSelection !== EXTERNAL_VENUE_VALUE
+                    ? venueOptions.find((v) => String(v.id) === venueSelection) ?? null
+                    : null
+                const isVirtualVenue = Boolean(selectedVenue?.is_virtual)
+                return (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="meeting-blocking-level">Nivel de bloqueo</Label>
+                    <Select
+                      value={isVirtualVenue ? "INFORMATIVO" : blockingLevel}
+                      onValueChange={(v) => setBlockingLevel(v as CalendarBlockingLevel)}
+                      disabled={submitting || isVirtualVenue}
+                    >
+                      <SelectTrigger id="meeting-blocking-level">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {BLOCKING_LEVEL_OPTIONS.map((level) => (
+                          <SelectItem key={level} value={level}>
+                            {BLOCKING_LEVEL_LABELS[level]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">
+                      {isVirtualVenue
+                        ? "Los espacios virtuales no generan bloqueos físicos; siempre se registran como informativos."
+                        : BLOCKING_LEVEL_DESCRIPTIONS[blockingLevel]}
+                    </p>
+                  </div>
+                )
+              })()}
 
               <div className="space-y-1.5">
                 <Label htmlFor="meeting-ministry">
@@ -1382,199 +1402,204 @@ export function InternalMeetingFormDialog({
 
             {/* Recordatorios automáticos (WhatsApp) */}
             <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Bell className="h-4 w-4 text-primary" />
                   <h3 className="text-sm font-semibold">
                     Recordatorios automáticos (WhatsApp)
                   </h3>
+                  <Badge variant="secondary" className="text-xs">
+                    {reminders.length + readOnlyReminders.length}
+                  </Badge>
                 </div>
-                <Badge variant="secondary" className="text-xs">
-                  {(enableReminder24h && !is24hLocked ? 1 : 0) +
-                    (enableReminder2h && !is2hLocked ? 1 : 0) +
-                    customReminders.length}{" "}
-                  activos
-                </Badge>
+                {!reminderFormOpen ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={openCreateReminderForm}
+                    disabled={submitting}
+                  >
+                    <Plus className="h-3.5 w-3.5 mr-1" />
+                    Nuevo recordatorio
+                  </Button>
+                ) : null}
               </div>
 
-              {readOnlyReminders.length > 0 && (
-                <div className="rounded-lg border bg-muted/30 p-3 space-y-2">
-                  <p className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
-                    <Lock className="h-3.5 w-3.5" />
-                    Recordatorios ya enviados o en proceso (solo lectura)
-                  </p>
-                  <div className="space-y-1.5">
-                    {readOnlyReminders.map((rem) => (
-                      <div
-                        key={rem.id}
-                        className="flex items-center justify-between gap-2 text-xs bg-background rounded-md border px-2.5 py-1.5"
+              {readOnlyReminders.length === 0 && reminders.length === 0 ? (
+                <div className="rounded-lg border border-dashed p-3.5 text-xs text-muted-foreground">
+                  No hay recordatorios programados para esta reunión. Haz clic en{" "}
+                  <strong>Nuevo recordatorio</strong> para agregar uno.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {readOnlyReminders.map((rem) => (
+                    <div
+                      key={rem.id}
+                      className="flex items-center justify-between gap-2 text-xs bg-muted/30 rounded-lg border px-3 py-2"
+                    >
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <Lock className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                        <span className="font-medium">
+                          {formatReminderOffset(rem.offset_minutes)}
+                        </span>
+                        <code className="font-mono text-[11px] bg-muted px-1.5 py-0.5 rounded truncate">
+                          {rem.notification_key}
+                        </code>
+                      </div>
+                      <Badge
+                        variant="outline"
+                        className={
+                          rem.status === "ENVIADO"
+                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-[11px]"
+                            : "bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/30 text-[11px]"
+                        }
                       >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <Clock className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                          <span className="font-medium">
+                        {REMINDER_STATUS_LABELS[rem.status]}
+                      </Badge>
+                    </div>
+                  ))}
+
+                  {reminders.map((rem, index) => {
+                    const isEditingThis = reminderFormOpen && editingReminderIndex === index
+                    return (
+                      <div
+                        key={`${rem.offset_minutes}:${rem.notification_key}:${index}`}
+                        className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 bg-card text-xs transition-colors ${
+                          isEditingThis ? "ring-2 ring-primary/40 border-primary" : ""
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <Clock className="h-3.5 w-3.5 text-primary shrink-0" />
+                          <span className="font-medium text-sm">
                             {formatReminderOffset(rem.offset_minutes)}
                           </span>
-                          <code className="font-mono text-[11px] bg-muted px-1.5 py-0.5 rounded truncate">
+                          <Badge variant="secondary" className="font-mono text-[11px]">
                             {rem.notification_key}
-                          </code>
+                          </Badge>
                         </div>
-                        <Badge
-                          variant="outline"
-                          className={
-                            rem.status === "ENVIADO"
-                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-[11px]"
-                              : "bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/30 text-[11px]"
-                          }
-                        >
-                          {REMINDER_STATUS_LABELS[rem.status]}
-                        </Badge>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 text-xs"
+                            disabled={submitting}
+                            onClick={() => openEditReminderForm(index)}
+                          >
+                            <Pencil className="h-3 w-3 mr-1" />
+                            Editar
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                            disabled={submitting}
+                            onClick={() => removeReminderAt(index)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5 mr-1" />
+                            Quitar
+                          </Button>
+                        </div>
                       </div>
-                    ))}
-                  </div>
+                    )
+                  })}
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="flex items-center justify-between rounded-lg border p-3 bg-card">
-                  <div className="space-y-0.5 pr-3">
-                    <Label
-                      htmlFor="meeting-reminder-24h"
-                      className="text-sm font-medium cursor-pointer"
-                    >
-                      24 horas antes
-                    </Label>
-                    <p className="text-[11px] text-muted-foreground font-mono">
-                      CALENDAR_REMINDER_24H
+              {reminderFormOpen ? (
+                <div className="rounded-lg border p-3.5 space-y-3 bg-muted/20">
+                  <div className="flex items-center justify-between gap-2 border-b pb-2">
+                    <p className="text-xs font-semibold">
+                      {editingReminderIndex !== null
+                        ? "Editar recordatorio"
+                        : "Nuevo recordatorio"}
                     </p>
-                  </div>
-                  <Switch
-                    id="meeting-reminder-24h"
-                    checked={is24hLocked ? true : enableReminder24h}
-                    disabled={submitting || is24hLocked}
-                    onCheckedChange={setEnableReminder24h}
-                  />
-                </div>
-
-                <div className="flex items-center justify-between rounded-lg border p-3 bg-card">
-                  <div className="space-y-0.5 pr-3">
-                    <Label
-                      htmlFor="meeting-reminder-2h"
-                      className="text-sm font-medium cursor-pointer"
-                    >
-                      2 horas antes
-                    </Label>
-                    <p className="text-[11px] text-muted-foreground font-mono">
-                      CALENDAR_REMINDER_2H
-                    </p>
-                  </div>
-                  <Switch
-                    id="meeting-reminder-2h"
-                    checked={is2hLocked ? true : enableReminder2h}
-                    disabled={submitting || is2hLocked}
-                    onCheckedChange={setEnableReminder2h}
-                  />
-                </div>
-              </div>
-
-              {/* Añadir recordatorio personalizado */}
-              <div className="rounded-lg border p-3 space-y-3 bg-muted/20">
-                <p className="text-xs font-medium text-muted-foreground">
-                  Añadir recordatorio personalizado (opcional)
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1 min-w-0">
-                    <Label className="text-xs">Anticipación</Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      step={1}
-                      value={customOffsetValue}
-                      onChange={(e) => setCustomOffsetValue(e.target.value)}
-                      disabled={submitting}
-                      placeholder="48"
-                    />
-                  </div>
-                  <div className="space-y-1 min-w-0">
-                    <Label className="text-xs">Unidad</Label>
-                    <Select
-                      value={customOffsetUnit}
-                      onValueChange={(val) =>
-                        setCustomOffsetUnit(val as "hours" | "minutes")
-                      }
-                      disabled={submitting}
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="hours">Horas antes</SelectItem>
-                        <SelectItem value="minutes">Minutos antes</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="sm:col-span-2 min-w-0">
-                    <WhatsAppTemplatePicker
-                      value={customNotificationKey}
-                      onChange={setCustomNotificationKey}
-                      contextVariables={meetingContextVariables}
-                      previewData={meetingPreviewData}
-                      defaultNewTemplateName={title.trim() ? `recordatorio_${title}` : "recordatorio_reunion"}
-                      label="Plantilla de WhatsApp (con vista previa de esta reunión)"
-                      disabled={submitting}
-                    />
-                  </div>
-                  <div className="sm:col-span-2 flex justify-end">
                     <Button
                       type="button"
-                      variant="secondary"
-                      className="shrink-0"
-                      disabled={
-                        submitting ||
-                        customOffsetValue.trim() === "" ||
-                        !customNotificationKey.trim()
-                      }
-                      onClick={handleAddCustomReminder}
+                      variant="ghost"
+                      size="icon"
+                      className="h-6 w-6"
+                      onClick={resetReminderForm}
+                      disabled={submitting}
                     >
-                      <Plus className="h-4 w-4 mr-1" />
-                      Añadir
+                      <X className="h-3.5 w-3.5" />
                     </Button>
                   </div>
-                </div>
-
-                {customReminders.length > 0 && (
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {customReminders.map((rem) => (
-                      <Badge
-                        key={`${rem.offset_minutes}:${rem.notification_key}`}
-                        variant="secondary"
-                        className="pl-2.5 pr-1 py-1 gap-1.5 text-xs font-normal"
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <Label className="text-xs">Anticipación</Label>
+                      <Input
+                        type="number"
+                        min={1}
+                        step={1}
+                        value={reminderOffsetValue}
+                        onChange={(e) => setReminderOffsetValue(e.target.value)}
+                        disabled={submitting}
+                        placeholder="24"
+                      />
+                    </div>
+                    <div className="space-y-1 min-w-0">
+                      <Label className="text-xs">Unidad</Label>
+                      <Select
+                        value={reminderOffsetUnit}
+                        onValueChange={(val) =>
+                          setReminderOffsetUnit(val as "hours" | "minutes")
+                        }
+                        disabled={submitting}
                       >
-                        <Clock className="h-3 w-3 text-primary" />
-                        <span className="font-semibold">
-                          {formatReminderOffset(rem.offset_minutes)}
-                        </span>
-                        <code className="font-mono text-[11px]">
-                          ({rem.notification_key})
-                        </code>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            removeCustomReminder(
-                              rem.offset_minutes,
-                              rem.notification_key
-                            )
-                          }
-                          disabled={submitting}
-                          className="ml-0.5 rounded-full p-0.5 hover:bg-destructive/15 hover:text-destructive transition-colors"
-                          aria-label="Eliminar recordatorio"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                      </Badge>
-                    ))}
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="hours">Horas antes</SelectItem>
+                          <SelectItem value="minutes">Minutos antes</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="sm:col-span-2 min-w-0">
+                      <WhatsAppTemplatePicker
+                        value={reminderTemplateKey}
+                        onChange={setReminderTemplateKey}
+                        contextVariables={meetingContextVariables}
+                        previewData={meetingPreviewData}
+                        defaultNewTemplateName={
+                          title.trim() ? `recordatorio_${title}` : "recordatorio_reunion"
+                        }
+                        label="Plantilla de WhatsApp para este recordatorio"
+                        disabled={submitting}
+                      />
+                    </div>
+                    <div className="sm:col-span-2 flex justify-end gap-2 pt-1">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={submitting}
+                        onClick={resetReminderForm}
+                      >
+                        Cancelar
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={
+                          submitting ||
+                          reminderOffsetValue.trim() === "" ||
+                          Number(reminderOffsetValue) <= 0 ||
+                          !reminderTemplateKey.trim()
+                        }
+                        onClick={handleSaveReminderItem}
+                      >
+                        {editingReminderIndex !== null
+                          ? "Actualizar recordatorio"
+                          : "Agregar a la reunión"}
+                      </Button>
+                    </div>
                   </div>
-                )}
-              </div>
+                </div>
+              ) : null}
             </div>
 
             <DialogFooter className="pt-2 gap-2">

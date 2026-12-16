@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Bell, Calendar, Clock, Image as ImageIcon, Layers, Loader2, Pencil, Plus, Save, Trash2, Upload, X } from "lucide-react"
+import { Bell, Calendar, Clock, FlaskConical, Image as ImageIcon, Layers, Loader2, Pencil, Plus, Save, Trash2, Upload, X } from "lucide-react"
 import { toast } from "sonner"
 import { Alert, AlertDescription } from "@/shared/components/ui/alert"
 import { Badge } from "@/shared/components/ui/badge"
@@ -17,6 +17,11 @@ import {
 import { WhatsAppTemplatePicker } from "@/modules/meta-templates/components/whatsapp-template-picker"
 import type { TemplateContextVariable } from "@/modules/meta-templates/types"
 import { massMessagingService } from "@/modules/mass-messaging/services/mass-messaging.service"
+import type {
+  SendTestReminderPayload,
+  SendTestReminderResult,
+} from "@/modules/settings/services/test-recipients.service"
+import { SendTestReminderDialog } from "./send-test-reminder-dialog"
 
 export const ALL_REMINDER_TARGETS_VALUE = "__ALL__"
 
@@ -59,6 +64,9 @@ export interface ActivityRemindersCardProps {
   targetFieldHint?: string
   targetOptions?: ActivityReminderTargetOption[]
   onPersist: (next: ActivityReminderItem[]) => Promise<boolean>
+  onSendTest?: (
+    payload: SendTestReminderPayload
+  ) => Promise<{ message: string; data: SendTestReminderResult | null }>
 }
 
 function formatOffsetLabel(minutes: number): string {
@@ -89,9 +97,11 @@ export function ActivityRemindersCard({
   targetFieldHint = "Elige si se envía una sola vez antes del inicio del evento o para una sesión específica.",
   targetOptions,
   onPersist,
+  onSendTest,
 }: ActivityRemindersCardProps) {
   const [formOpen, setFormOpen] = useState(false)
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
+  const [testingReminder, setTestingReminder] = useState<ActivityReminderItem | null>(null)
   const [offsetValue, setOffsetValue] = useState("24")
   const [offsetUnit, setOffsetUnit] = useState<"hours" | "minutes">("hours")
   const [selectedTemplate, setSelectedTemplate] = useState(defaultTemplateName)
@@ -371,6 +381,19 @@ export function ActivityRemindersCard({
                         </div>
                         {canManage ? (
                           <div className="flex items-center gap-1">
+                            {onSendTest ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setTestingReminder(rem)}
+                                disabled={saving}
+                                title="Enviar un mensaje de prueba por WhatsApp con este recordatorio"
+                              >
+                                <FlaskConical className="h-3.5 w-3.5 mr-1 text-primary" />
+                                Probar
+                              </Button>
+                            ) : null}
                             <Button
                               type="button"
                               variant="ghost"
@@ -636,6 +659,24 @@ export function ActivityRemindersCard({
           </>
         )}
       </CardContent>
+
+      {onSendTest && testingReminder ? (
+        <SendTestReminderDialog
+          open={Boolean(testingReminder)}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setTestingReminder(null)
+          }}
+          templateKey={testingReminder.notification_key}
+          reminderLabel={
+            testingReminder.target_label
+              ? `${formatOffsetLabel(testingReminder.offset_minutes)} · ${testingReminder.target_label}`
+              : formatOffsetLabel(testingReminder.offset_minutes)
+          }
+          mediaUrl={testingReminder.media_url ?? null}
+          sessionId={testingReminder.target_id ?? null}
+          onSendTest={onSendTest}
+        />
+      ) : null}
     </Card>
   )
 }

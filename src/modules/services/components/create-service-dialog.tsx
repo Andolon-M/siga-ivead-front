@@ -37,10 +37,32 @@ const EXTERNAL_VENUE_VALUE = "external"
 const NONE_SPECIAL_TYPE = "none"
 
 const RECURRENCE_TYPES: { value: RecurrenceType; label: string; hint: string }[] = [
-  { value: "WEEKLY", label: "Semanal", hint: "Se repite cada semana en el día elegido" },
-  { value: "BIWEEKLY", label: "Quincenal", hint: "Se repite cada 15 días en el día elegido" },
-  { value: "MONTHLY", label: "Mensual", hint: "Una vez al mes" },
+  { value: "DAILY", label: "Diaria / Varios días", hint: "Se repite en los días seleccionados (ej. Lunes a Viernes). Se genera automáticamente cada semana." },
+  { value: "WEEKLY", label: "Semanal", hint: "Se repite cada semana en el día elegido. Se genera automáticamente cada mes." },
+  { value: "BIWEEKLY", label: "Quincenal", hint: "Se repite cada 15 días en el día elegido. Se genera automáticamente cada mes." },
+  { value: "MONTHLY", label: "Mensual", hint: "Una vez al mes. Se genera automáticamente." },
   { value: "CUSTOM", label: "Único / Individual", hint: "Reunión puntual en una fecha específica (no recurrente)" },
+]
+
+const WEEKDAYS_PRESET: DayOfWeek[] = ["LUNES", "MARTES", "MIERCOLES", "JUEVES", "VIERNES"]
+const ALL_DAYS_PRESET: DayOfWeek[] = [
+  "LUNES",
+  "MARTES",
+  "MIERCOLES",
+  "JUEVES",
+  "VIERNES",
+  "SABADO",
+  "DOMINGO",
+]
+
+const DAYS_SHORT: { value: DayOfWeek; short: string }[] = [
+  { value: "LUNES", short: "Lun" },
+  { value: "MARTES", short: "Mar" },
+  { value: "MIERCOLES", short: "Mié" },
+  { value: "JUEVES", short: "Jue" },
+  { value: "VIERNES", short: "Vie" },
+  { value: "SABADO", short: "Sáb" },
+  { value: "DOMINGO", short: "Dom" },
 ]
 
 const DAYS_OF_WEEK: { value: DayOfWeek; label: string }[] = [
@@ -147,7 +169,17 @@ export function CreateServiceDialog({
   }, [open])
 
   const needsDayOfWeek = formData.recurrence_type === "WEEKLY" || formData.recurrence_type === "BIWEEKLY"
+  const isDaily = formData.recurrence_type === "DAILY"
   const isCustom = formData.recurrence_type === "CUSTOM"
+  const selectedDays = formData.days_of_week ?? WEEKDAYS_PRESET
+
+  const toggleDailyDay = (day: DayOfWeek) => {
+    const current = formData.days_of_week ?? WEEKDAYS_PRESET
+    const next = current.includes(day)
+      ? current.filter((d) => d !== day)
+      : [...current, day]
+    setFormData((prev) => ({ ...prev, days_of_week: next }))
+  }
 
   const handleVenueChange = (value: string) => {
     setVenueSelection(value)
@@ -193,6 +225,10 @@ export function CreateServiceDialog({
       toast.error("Selecciona el día de la semana")
       return
     }
+    if (isDaily && selectedDays.length === 0) {
+      toast.error("Selecciona al menos un día de la semana")
+      return
+    }
     if (isCustom && !sessionDate) {
       toast.error("Selecciona la fecha de la reunión individual")
       return
@@ -212,6 +248,7 @@ export function CreateServiceDialog({
         venue_id: resolvedVenueId,
         description: formData.description?.trim() || undefined,
         day_of_week: needsDayOfWeek ? formData.day_of_week : undefined,
+        days_of_week: isDaily ? selectedDays : null,
       }
 
       await onSubmit({
@@ -280,6 +317,12 @@ export function CreateServiceDialog({
                       value === "WEEKLY" || value === "BIWEEKLY"
                         ? formData.day_of_week ?? "DOMINGO"
                         : undefined,
+                    days_of_week:
+                      value === "DAILY"
+                        ? (formData.days_of_week && formData.days_of_week.length > 0
+                            ? formData.days_of_week
+                            : WEEKDAYS_PRESET)
+                        : null,
                   })
                 }
                 disabled={isSubmitting}
@@ -321,6 +364,58 @@ export function CreateServiceDialog({
                     ))}
                   </SelectContent>
                 </Select>
+              </div>
+            )}
+
+            {isDaily && (
+              <div className="sm:col-span-2 grid gap-2 rounded-lg border bg-muted/20 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label className="text-xs font-medium">Días de la semana *</Label>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 px-2 text-[11px]"
+                      onClick={() =>
+                        setFormData((prev) => ({ ...prev, days_of_week: [...WEEKDAYS_PRESET] }))
+                      }
+                      disabled={isSubmitting}
+                    >
+                      Lun – Vie
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 px-2 text-[11px]"
+                      onClick={() =>
+                        setFormData((prev) => ({ ...prev, days_of_week: [...ALL_DAYS_PRESET] }))
+                      }
+                      disabled={isSubmitting}
+                    >
+                      Todos
+                    </Button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {DAYS_SHORT.map((d) => {
+                    const active = selectedDays.includes(d.value)
+                    return (
+                      <Button
+                        key={d.value}
+                        type="button"
+                        size="sm"
+                        variant={active ? "default" : "outline"}
+                        className="h-8 px-3 text-xs"
+                        onClick={() => toggleDailyDay(d.value)}
+                        disabled={isSubmitting}
+                      >
+                        {d.short}
+                      </Button>
+                    )
+                  })}
+                </div>
               </div>
             )}
 

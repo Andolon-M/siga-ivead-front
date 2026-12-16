@@ -40,6 +40,7 @@ const NONE_VALUE = "none"
 const STATUS_OPTIONS: { value: SessionStatus; label: string }[] = [
   { value: "PLANIFICADO", label: "Planificado" },
   { value: "ACTIVO", label: "Activo" },
+  { value: "EN_CURSO", label: "En curso" },
   { value: "FINALIZADO", label: "Finalizado" },
   { value: "CANCELADO", label: "Cancelado" },
 ]

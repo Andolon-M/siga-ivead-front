@@ -85,6 +85,7 @@ export const API_ENDPOINTS = {
     FINANCIAL_SUMMARY: (eventId: string | number) => `/events/${eventId}/financial-summary`,
     PAYMENTS: (eventId: string | number) => `/events/${eventId}/payments`,
     REMINDERS: (eventId: string | number) => `/events/${eventId}/reminders`,
+    REMINDERS_TEST: (eventId: string | number) => `/events/${eventId}/reminders/test`,
   },
   
   // Ministries
@@ -165,6 +166,12 @@ export const API_ENDPOINTS = {
     SPECIAL_SERVICE_TYPE_DETAIL: (id: string | number) => `/settings/special-service-types/${id}`,
     MINISTRY_ROLES: "/settings/ministry-roles",
     MINISTRY_ROLE_DETAIL: (id: string | number) => `/settings/ministry-roles/${id}`,
+    TEST_RECIPIENTS: "/settings/test-recipients",
+    TEST_RECIPIENT_DETAIL: (id: string | number) => `/settings/test-recipients/${id}`,
+    GOOGLE_STATUS: "/settings/google/status",
+    GOOGLE_AUTH_URL: "/settings/google/auth-url",
+    GOOGLE_PREFERENCES: "/settings/google/preferences",
+    GOOGLE_DISCONNECT: "/settings/google/disconnect",
     API_TOKENS: "/settings/api-tokens",
     API_TOKEN_REVOKE: (id: string | number) => `/settings/api-tokens/${id}/revoke`,
     API_TOKEN_ROTATE: (id: string | number) => `/settings/api-tokens/${id}/rotate`,
@@ -191,6 +198,8 @@ export const API_ENDPOINTS = {
       `/calendar/entries/${id}/attendance/${memberId}/qr`,
     CHECK_IN: (id: string | number) => `/calendar/entries/${id}/check-in`,
     ENTRY_REMINDERS: (id: string | number) => `/calendar/entries/${id}/reminders`,
+    ENTRY_REMINDERS_TEST: (id: string | number) => `/calendar/entries/${id}/reminders/test`,
+    ENTRY_GENERATE_MEET: (id: string | number) => `/calendar/entries/${id}/generate-meet`,
     RUN_REMINDERS_NOW: "/calendar/reminders/run-now",
   },
 
@@ -199,6 +208,8 @@ export const API_ENDPOINTS = {
     RECURRING: {
       LIST: "/meetings/recurring",
       CREATE: "/meetings/recurring",
+      GENERATE_MEET: (id: string) => `/meetings/recurring/${id}/generate-meet`,
+      SEND_ANNOUNCEMENT: (id: string) => `/meetings/recurring/${id}/send-announcement`,
       GET: (id: string) => `/meetings/recurring/${id}`,
       UPDATE: (id: string) => `/meetings/recurring/${id}`,
       DELETE: (id: string) => `/meetings/recurring/${id}`,
@@ -220,6 +231,7 @@ export const API_ENDPOINTS = {
       ROLES_CHECK: (sessionId: string) => `/meetings/sessions/${sessionId}/roles/check`,
       ASSIGNMENTS: (sessionId: string) => `/meetings/sessions/${sessionId}/assignments`,
       REMINDERS: (sessionId: string) => `/meetings/sessions/${sessionId}/reminders`,
+      REMINDERS_TEST: (sessionId: string) => `/meetings/sessions/${sessionId}/reminders/test`,
       PUBLIC_SETLIST: (sessionId: string) => `/meetings/sessions/public/setlist/${sessionId}`,
       SONGS: {
         LIST: (sessionId: string) => `/meetings/sessions/${sessionId}/songs`,

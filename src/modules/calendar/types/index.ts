@@ -149,6 +149,8 @@ export interface CreateInternalMeetingRequest {
   end_at: string
   venue_id?: string | number | null
   external_location?: string | null
+  meet_link?: string | null
+  google_event_id?: string | null
   blocking_level?: CalendarBlockingLevel
   expected_attendees?: number | null
   ministry_id?: string | number | null
@@ -224,6 +226,8 @@ export interface CalendarEntry {
   end_at: string
   venue_id: string | null
   external_location: string | null
+  meet_link?: string | null
+  google_event_id?: string | null
   expected_attendees: number | null
   ministry_id: string | null
   blocking_level: CalendarBlockingLevel

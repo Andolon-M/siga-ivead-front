@@ -7,11 +7,12 @@ import { formatTimeFromISO, extractDateOnly } from "@/shared/lib/date-utils"
 import { cn } from "@/shared/lib/utils"
 import type { MeetingSession, SessionStatus } from "../types"
 
-const SESSION_STATUS_ORDER: SessionStatus[] = ["PLANIFICADO", "ACTIVO", "FINALIZADO", "CANCELADO"]
+const SESSION_STATUS_ORDER: SessionStatus[] = ["PLANIFICADO", "ACTIVO", "EN_CURSO", "FINALIZADO", "CANCELADO"]
 
 const STATUS_STYLES: Record<SessionStatus, string> = {
   PLANIFICADO: "bg-primary",
   ACTIVO: "bg-emerald-500",
+  EN_CURSO: "bg-blue-500",
   FINALIZADO: "bg-muted-foreground",
   CANCELADO: "bg-destructive",
 }

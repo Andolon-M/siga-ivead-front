@@ -24,6 +24,13 @@ import { Globe, Loader2, Lock, MapPin } from "lucide-react"
 import { axiosInstance } from "@/shared/api/axios.config"
 import { API_ENDPOINTS } from "@/shared/api/enpoints"
 import {
+  computeEndDateFromDuration,
+  durationFromRange,
+  formatCalculatedEndLabel,
+  getDurationMinutes,
+  type DurationUnit,
+} from "@/shared/utils/duration.utils"
+import {
   ConflictResolutionDialog,
   type ConflictItem,
 } from "@/shared/components/conflict-resolution-dialog"
@@ -95,7 +102,8 @@ export function SessionFormDialog({
 
   const [title, setTitle] = useState("")
   const [startDate, setStartDate] = useState("")
-  const [endDate, setEndDate] = useState("")
+  const [durationValue, setDurationValue] = useState("2")
+  const [durationUnit, setDurationUnit] = useState<DurationUnit>("hours")
   const [location, setLocation] = useState("")
   const [capacity, setCapacity] = useState("")
   const [observations, setObservations] = useState("")
@@ -158,7 +166,13 @@ export function SessionFormDialog({
 
       setTitle(session.title || "")
       setStartDate(isoToDateTimeLocal(session.startDate || session.start_date))
-      setEndDate(isoToDateTimeLocal(session.endDate || session.end_date))
+      const initialDuration = durationFromRange(
+        session.startDate || session.start_date,
+        session.endDate || session.end_date,
+        2
+      )
+      setDurationValue(initialDuration.value)
+      setDurationUnit(initialDuration.unit)
       setLocation(session.location || session.venue_name || session.venue?.name || "")
       setVenueId(existingVenueId)
       setVenueSelection(existingVenueId ?? EXTERNAL_VENUE_VALUE)
@@ -183,7 +197,8 @@ export function SessionFormDialog({
 
       setTitle("")
       setStartDate("")
-      setEndDate("")
+      setDurationValue("2")
+      setDurationUnit("hours")
       setLocation(defaultLocation || "")
       setVenueId(inheritedVenueId)
       setVenueSelection(
@@ -262,29 +277,15 @@ export function SessionFormDialog({
 
     if (!startDate) {
       nextErrors.startDate = "La fecha y hora de inicio es requerida"
+    } else if (Number.isNaN(new Date(startDate).getTime())) {
+      nextErrors.startDate = "La fecha de inicio no es válida"
     }
 
-    if (!endDate) {
-      nextErrors.endDate = "La fecha y hora de fin es requerida"
-    }
-
-    if (startDate && endDate) {
-      const start = new Date(startDate)
-      const end = new Date(endDate)
-      if (Number.isNaN(start.getTime())) {
-        nextErrors.startDate = "La fecha de inicio no es válida"
-      }
-      if (Number.isNaN(end.getTime())) {
-        nextErrors.endDate = "La fecha de fin no es válida"
-      }
-      if (
-        !Number.isNaN(start.getTime()) &&
-        !Number.isNaN(end.getTime()) &&
-        end <= start
-      ) {
-        nextErrors.endDate =
-          "La fecha y hora de fin debe ser posterior a la de inicio"
-      }
+    const durationMins = getDurationMinutes(durationValue, durationUnit)
+    if (!durationMins) {
+      nextErrors.duration = "Ingresa una duración mayor a 0"
+    } else if (durationMins > 60 * 24 * 14) {
+      nextErrors.duration = "La duración no puede superar los 14 días"
     }
 
     if (location.trim().length > 255) {
@@ -330,10 +331,13 @@ export function SessionFormDialog({
     e.preventDefault()
     if (!validate()) return
 
+    const computedEnd = computeEndDateFromDuration(startDate, durationValue, durationUnit)
+    if (!computedEnd) return
+
     const payload: CreateSessionData = {
       title: title.trim(),
       startDate: dateTimeLocalToIso(startDate),
-      endDate: dateTimeLocalToIso(endDate),
+      endDate: computedEnd.toISOString(),
       location: location.trim(),
       venue_id:
         venueSelection === EXTERNAL_VENUE_VALUE || !venueSelection
@@ -452,7 +456,7 @@ export function SessionFormDialog({
                 onChange={(e) => {
                   setStartDate(e.target.value)
                   clearFieldError("startDate")
-                  clearFieldError("endDate")
+                  clearFieldError("duration")
                 }}
                 disabled={submitting}
               />
@@ -462,22 +466,51 @@ export function SessionFormDialog({
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="session-end-date">
-                Fecha y hora de fin <span className="text-destructive">*</span>
+              <Label htmlFor="session-duration">
+                Duración <span className="text-destructive">*</span>
               </Label>
-              <Input
-                id="session-end-date"
-                type="datetime-local"
-                value={endDate}
-                min={startDate || undefined}
-                onChange={(e) => {
-                  setEndDate(e.target.value)
-                  clearFieldError("endDate")
-                }}
-                disabled={submitting}
-              />
-              {errors.endDate && (
-                <p className="text-xs text-destructive">{errors.endDate}</p>
+              <div className="flex gap-2">
+                <Input
+                  id="session-duration"
+                  type="number"
+                  min={durationUnit === "hours" ? 0.5 : 1}
+                  step={durationUnit === "hours" ? "0.5" : "1"}
+                  placeholder={durationUnit === "hours" ? "Ej: 2" : "Ej: 90"}
+                  value={durationValue}
+                  onChange={(e) => {
+                    setDurationValue(e.target.value)
+                    clearFieldError("duration")
+                  }}
+                  disabled={submitting}
+                  className="w-24"
+                />
+                <Select
+                  value={durationUnit}
+                  onValueChange={(v) => {
+                    setDurationUnit(v as DurationUnit)
+                    clearFieldError("duration")
+                  }}
+                  disabled={submitting}
+                >
+                  <SelectTrigger className="flex-1">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="hours">Horas</SelectItem>
+                    <SelectItem value="minutes">Minutos</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {(() => {
+                const endLabel = formatCalculatedEndLabel(
+                  computeEndDateFromDuration(startDate, durationValue, durationUnit)
+                )
+                return endLabel ? (
+                  <p className="text-[11px] text-muted-foreground">{endLabel}</p>
+                ) : null
+              })()}
+              {errors.duration && (
+                <p className="text-xs text-destructive">{errors.duration}</p>
               )}
             </div>
           </div>

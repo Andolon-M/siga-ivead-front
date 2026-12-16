@@ -7,6 +7,7 @@ import {
   type ActivityReminderTargetOption,
 } from "@/modules/calendar/components/activity-reminders-card"
 import type { TemplateContextVariable } from "@/modules/meta-templates/types"
+import { testRecipientsService } from "@/modules/settings/services/test-recipients.service"
 import { eventsService } from "../services/events.service"
 import type { Event, EventSession } from "../types"
 
@@ -234,6 +235,7 @@ export function EventRemindersTab({ event, sessions, canManage }: EventReminders
       targetFieldHint="Si eliges Evento, se enviará un único recordatorio antes del inicio del evento; si eliges una sesión, solo para esa sesión."
       targetOptions={targetOptions}
       onPersist={handlePersist}
+      onSendTest={(payload) => testRecipientsService.sendEventTest(event.id, payload)}
     />
   )
 }

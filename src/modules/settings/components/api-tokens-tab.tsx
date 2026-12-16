@@ -57,6 +57,7 @@ import {
 } from "@/shared/components/ui/alert-dialog"
 import { settingsService } from "../services/settings.service"
 import type { ApiServiceToken, CreatedApiServiceToken } from "../types"
+import { GoogleWorkspaceCard } from "./google-workspace-card"
 
 interface ApiTokensTabProps {
   canManage: boolean
@@ -247,6 +248,8 @@ export function ApiTokensTab({ canManage, onCountChange }: ApiTokensTabProps) {
 
   return (
     <div className="space-y-4">
+      <GoogleWorkspaceCard canManage={canManage} />
+
       <Card className="shadow-sm">
         <CardHeader className="pb-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

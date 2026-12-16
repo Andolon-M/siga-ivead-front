@@ -1,5 +1,5 @@
 // Enums según la API del backend
-export type RecurrenceType = "WEEKLY" | "BIWEEKLY" | "MONTHLY" | "CUSTOM"
+export type RecurrenceType = "DAILY" | "WEEKLY" | "BIWEEKLY" | "MONTHLY" | "CUSTOM"
 
 export type DayOfWeek =
   | "DOMINGO"
@@ -21,7 +21,7 @@ export type ServiceRole =
   | "NINOS"
   | "OTRO"
 
-export type SessionStatus = "PLANIFICADO" | "ACTIVO" | "FINALIZADO" | "CANCELADO"
+export type SessionStatus = "PLANIFICADO" | "ACTIVO" | "EN_CURSO" | "FINALIZADO" | "CANCELADO"
 
 // Interfaces principales
 export interface MinistryRef {
@@ -51,12 +51,20 @@ export interface RecurringMeeting {
   description?: string | null
   recurrence_type: RecurrenceType
   day_of_week?: DayOfWeek | null
+  days_of_week?: DayOfWeek[] | null
   start_time: string
   duration_minutes: number
   location: string
   venue_id?: string | number | null
   venue_name?: string | null
   venue?: VenueRef | null
+  meet_link?: string | null
+  meet_link_mode?: "SHARED" | "PER_SESSION"
+  weekly_reminder_enabled?: boolean
+  weekly_reminder_day?: DayOfWeek | null
+  weekly_reminder_time?: string | null
+  weekly_reminder_template_key?: string | null
+  weekly_reminder_last_sent_at?: string | null
   ministry_id?: string | null
   ministry?: MinistryRef | null
   is_active: boolean
@@ -133,6 +141,7 @@ export interface CreateRecurringMeetingRequest {
   description?: string
   recurrence_type: RecurrenceType
   day_of_week?: DayOfWeek
+  days_of_week?: DayOfWeek[] | null
   start_time: string
   duration_minutes: number
   location: string
@@ -146,10 +155,17 @@ export interface UpdateRecurringMeetingRequest {
   description?: string
   recurrence_type?: RecurrenceType
   day_of_week?: DayOfWeek
+  days_of_week?: DayOfWeek[] | null
   start_time?: string
   duration_minutes?: number
   location?: string
   venue_id?: string | number | null
+  meet_link?: string | null
+  meet_link_mode?: "SHARED" | "PER_SESSION"
+  weekly_reminder_enabled?: boolean
+  weekly_reminder_day?: DayOfWeek | null
+  weekly_reminder_time?: string | null
+  weekly_reminder_template_key?: string | null
   ministry_id?: string
   is_active?: boolean
 }

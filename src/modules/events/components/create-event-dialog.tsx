@@ -17,6 +17,12 @@ import { Checkbox } from "@/shared/components/ui/checkbox"
 import { Calendar, DollarSign, Globe, ImagePlus, Loader2, Lock, MapPin, Trash2 } from "lucide-react"
 import { axiosInstance } from "@/shared/api/axios.config"
 import { API_ENDPOINTS } from "@/shared/api/enpoints"
+import {
+  computeEndDateFromDuration,
+  formatCalculatedEndLabel,
+  getDurationMinutes,
+  type DurationUnit,
+} from "@/shared/utils/duration.utils"
 import { ministriesService } from "@/modules/ministries/services/ministries.service"
 import type { Ministry } from "@/modules/ministries/types"
 import type { CreateEventRequest, EventVenueRef, MemberStatus } from "../types"
@@ -43,7 +49,8 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
   const [imagePreview, setImagePreview] = useState<string | null>(null)
   const [hasMultipleSessions, setHasMultipleSessions] = useState(false)
   const [sessionStartDate, setSessionStartDate] = useState("")
-  const [sessionEndDate, setSessionEndDate] = useState("")
+  const [sessionDurationValue, setSessionDurationValue] = useState("2")
+  const [sessionDurationUnit, setSessionDurationUnit] = useState<DurationUnit>("hours")
   const [sessionObservations, setSessionObservations] = useState("")
   const [isPublic, setIsPublic] = useState(true)
   const [allowedMemberStatuses, setAllowedMemberStatuses] = useState<MemberStatus[]>([])
@@ -218,16 +225,14 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
     if (!hasMultipleSessions) {
       if (!sessionStartDate) {
         errors.sessionStartDate = "La fecha y hora de inicio son requeridas"
+      } else if (Number.isNaN(new Date(sessionStartDate).getTime())) {
+        errors.sessionStartDate = "La fecha de inicio no es válida"
       }
-      if (!sessionEndDate) {
-        errors.sessionEndDate = "La fecha y hora de fin son requeridas"
-      }
-      if (sessionStartDate && sessionEndDate) {
-        const start = new Date(sessionStartDate)
-        const end = new Date(sessionEndDate)
-        if (end <= start) {
-          errors.sessionEndDate = "La fecha de fin debe ser posterior a la de inicio"
-        }
+      const durationMins = getDurationMinutes(sessionDurationValue, sessionDurationUnit)
+      if (!durationMins) {
+        errors.sessionDuration = "Ingresa una duración mayor a 0"
+      } else if (durationMins > 60 * 24 * 14) {
+        errors.sessionDuration = "La duración no puede superar los 14 días"
       }
     }
 
@@ -245,6 +250,10 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
           ? null
           : formData.venue_id ?? venueSelection
 
+      const computedInitialEnd = !hasMultipleSessions
+        ? computeEndDateFromDuration(sessionStartDate, sessionDurationValue, sessionDurationUnit)
+        : null
+
       const payload: CreateEventRequest = {
         title: formData.title.trim(),
         description: formData.description.trim(),
@@ -258,10 +267,10 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
         imageFile: imageFile ?? undefined,
         price: formData.has_price && formData.price ? Number(formData.price) : undefined,
         ministry_id: formData.ministry_id && formData.ministry_id !== "none" ? formData.ministry_id : undefined,
-        initial_session: !hasMultipleSessions
+        initial_session: !hasMultipleSessions && computedInitialEnd
           ? {
               startDate: sessionStartDate,
-              endDate: sessionEndDate,
+              endDate: computedInitialEnd.toISOString(),
               venue_id: resolvedVenueId,
               observations: sessionObservations.trim() || undefined,
               is_public: isPublic,
@@ -294,7 +303,8 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
     setVenueSelection("")
     setHasMultipleSessions(false)
     setSessionStartDate("")
-    setSessionEndDate("")
+    setSessionDurationValue("2")
+    setSessionDurationUnit("hours")
     setSessionObservations("")
     setIsPublic(true)
     setAllowedMemberStatuses([])
@@ -619,7 +629,7 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
                   setHasMultipleSessions(checked)
                   if (checked) {
                     setFormErrors((prev) => {
-                      const { sessionStartDate: _s, sessionEndDate: _e, ...rest } = prev
+                      const { sessionStartDate: _s, sessionDuration: _d, ...rest } = prev
                       return rest
                     })
                   }
@@ -649,21 +659,55 @@ export function CreateEventDialog({ open, onOpenChange, onSubmit }: CreateEventD
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="session-end-date">Fecha y Hora de Fin *</Label>
-                  <Input
-                    id="session-end-date"
-                    type="datetime-local"
-                    value={sessionEndDate}
-                    onChange={(e) => {
-                      setSessionEndDate(e.target.value)
-                      if (formErrors.sessionEndDate) {
-                        setFormErrors((prev) => ({ ...prev, sessionEndDate: "" }))
-                      }
-                    }}
-                    className={formErrors.sessionEndDate ? "border-destructive" : ""}
-                  />
-                  {formErrors.sessionEndDate && (
-                    <p className="text-xs text-destructive">{formErrors.sessionEndDate}</p>
+                  <Label htmlFor="session-duration">Duración *</Label>
+                  <div className="flex gap-2">
+                    <Input
+                      id="session-duration"
+                      type="number"
+                      min={sessionDurationUnit === "hours" ? 0.5 : 1}
+                      step={sessionDurationUnit === "hours" ? "0.5" : "1"}
+                      placeholder={sessionDurationUnit === "hours" ? "Ej: 2" : "Ej: 90"}
+                      value={sessionDurationValue}
+                      onChange={(e) => {
+                        setSessionDurationValue(e.target.value)
+                        if (formErrors.sessionDuration) {
+                          setFormErrors((prev) => ({ ...prev, sessionDuration: "" }))
+                        }
+                      }}
+                      className={`w-24 ${formErrors.sessionDuration ? "border-destructive" : ""}`}
+                    />
+                    <Select
+                      value={sessionDurationUnit}
+                      onValueChange={(v) => {
+                        setSessionDurationUnit(v as DurationUnit)
+                        if (formErrors.sessionDuration) {
+                          setFormErrors((prev) => ({ ...prev, sessionDuration: "" }))
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="flex-1">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="hours">Horas</SelectItem>
+                        <SelectItem value="minutes">Minutos</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {(() => {
+                    const endLabel = formatCalculatedEndLabel(
+                      computeEndDateFromDuration(
+                        sessionStartDate,
+                        sessionDurationValue,
+                        sessionDurationUnit
+                      )
+                    )
+                    return endLabel ? (
+                      <p className="text-[11px] text-muted-foreground">{endLabel}</p>
+                    ) : null
+                  })()}
+                  {formErrors.sessionDuration && (
+                    <p className="text-xs text-destructive">{formErrors.sessionDuration}</p>
                   )}
                 </div>
 

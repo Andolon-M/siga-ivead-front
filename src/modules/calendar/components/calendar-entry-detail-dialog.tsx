@@ -8,8 +8,10 @@ import {
   Calendar,
   Church,
   Clock,
+  Copy,
   ExternalLink,
   Eye,
+  FlaskConical,
   GitBranch,
   Globe,
   Link2,
@@ -21,7 +23,10 @@ import {
   Sparkles,
   Trash2,
   Users,
+  Video,
 } from "lucide-react"
+import { toast } from "sonner"
+import { API_ENDPOINTS, axiosInstance, type ApiResponse } from "@/shared/api"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -43,6 +48,8 @@ import {
 import { Badge } from "@/shared/components/ui/badge"
 import { Button } from "@/shared/components/ui/button"
 import { Separator } from "@/shared/components/ui/separator"
+import { testRecipientsService } from "@/modules/settings/services/test-recipients.service"
+import { SendTestReminderDialog } from "./send-test-reminder-dialog"
 import { Alert, AlertDescription, AlertTitle } from "@/shared/components/ui/alert"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/components/ui/tabs"
 import { cn } from "@/shared/lib/utils"
@@ -223,6 +230,40 @@ export function CalendarEntryDetailDialog({
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [audienceLabels, setAudienceLabels] = useState<Record<string, string>>({})
+  const [testingReminder, setTestingReminder] = useState<{
+    notification_key: string
+    offset_minutes: number
+    media_url?: string | null
+  } | null>(null)
+  const [generatingMeet, setGeneratingMeet] = useState(false)
+
+  const handleGenerateMeet = async () => {
+    if (!detail) return
+    try {
+      setGeneratingMeet(true)
+      const res = await axiosInstance.post<
+        ApiResponse<{ entry_id: string; meet_link: string; google_event_id: string }>
+      >(API_ENDPOINTS.CALENDAR.ENTRY_GENERATE_MEET(detail.id))
+      const newLink = res.data?.data?.meet_link
+      if (newLink) {
+        const updated = {
+          ...detail,
+          meet_link: newLink,
+          google_event_id: res.data.data.google_event_id,
+        }
+        setDetail(updated)
+        onEntryUpdated?.()
+        toast.success("Enlace de Google Meet generado exitosamente")
+      }
+    } catch (err: any) {
+      toast.error(
+        err?.response?.data?.message ||
+          "No se pudo generar el enlace de Google Meet"
+      )
+    } finally {
+      setGeneratingMeet(false)
+    }
+  }
 
   useEffect(() => {
     setDetail(entry)
@@ -474,6 +515,80 @@ export function CalendarEntryDetailDialog({
         </div>
       </div>
 
+      {/* Enlace de Google Meet (actividades virtuales) */}
+      {(detail.meet_link || detail.venue?.is_virtual) && (
+        <div className="rounded-lg border p-3 bg-card flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <Video className="h-4 w-4 text-primary mt-0.5 shrink-0" />
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-xs font-medium text-muted-foreground">
+                Videollamada (Google Meet)
+              </p>
+              {detail.meet_link ? (
+                <a
+                  href={detail.meet_link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs font-mono text-primary hover:underline break-all"
+                >
+                  {detail.meet_link}
+                </a>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Aún no tiene enlace de Google Meet generado.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {detail.meet_link ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 text-xs gap-1"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(detail.meet_link!)
+                    toast.success("Enlace de Google Meet copiado")
+                  }}
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  Copiar
+                </Button>
+                <Button type="button" size="sm" className="h-8 text-xs gap-1" asChild>
+                  <a
+                    href={detail.meet_link}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Unirse
+                  </a>
+                </Button>
+              </>
+            ) : canManageInternalMeeting ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 text-xs gap-1.5"
+                disabled={generatingMeet}
+                onClick={() => void handleGenerateMeet()}
+              >
+                {generatingMeet ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Video className="h-3.5 w-3.5 text-primary" />
+                )}
+                Generar enlace Meet
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      )}
+
       {/* Ministerio */}
       {detail.ministry && (
         <div className="flex items-center gap-3 rounded-lg border p-3 bg-card text-sm">
@@ -558,10 +673,11 @@ export function CalendarEntryDetailDialog({
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                       {sentAtFormatted && <span>Enviado: {sentAtFormatted}</span>}
                       <span>
-                        {logCount}{" "}
-                        {logCount === 1
-                          ? "destinatario registrado"
-                          : "destinatarios registrados"}
+                        {rem.status === "PENDIENTE" && logCount === 0
+                          ? "Pendiente de envío (destinatarios se calculan al enviarse)"
+                          : rem.status === "CANCELADO" && logCount === 0
+                            ? "Cancelado antes de enviarse"
+                            : `${logCount} ${logCount === 1 ? "envío registrado" : "envíos registrados"}`}
                       </span>
                     </div>
                     {rem.last_error && (
@@ -571,15 +687,36 @@ export function CalendarEntryDetailDialog({
                     )}
                   </div>
 
-                  <Badge
-                    variant="outline"
-                    className={cn(
-                      "shrink-0 self-start sm:self-center text-[11px] font-medium",
-                      REMINDER_STATUS_BADGE_CLASSES[rem.status]
+                  <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+                    {canManageInternalMeeting && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        onClick={() =>
+                          setTestingReminder({
+                            notification_key: rem.notification_key,
+                            offset_minutes: rem.offset_minutes,
+                            media_url: (rem as { media_url?: string | null }).media_url ?? null,
+                          })
+                        }
+                        title="Enviar un mensaje de prueba por WhatsApp con este recordatorio"
+                      >
+                        <FlaskConical className="h-3.5 w-3.5 mr-1 text-primary" />
+                        Probar
+                      </Button>
                     )}
-                  >
-                    {REMINDER_STATUS_LABELS[rem.status]}
-                  </Badge>
+                    <Badge
+                      variant="outline"
+                      className={cn(
+                        "text-[11px] font-medium",
+                        REMINDER_STATUS_BADGE_CLASSES[rem.status]
+                      )}
+                    >
+                      {REMINDER_STATUS_LABELS[rem.status]}
+                    </Badge>
+                  </div>
                 </div>
               )
             })}
@@ -826,6 +963,21 @@ export function CalendarEntryDetailDialog({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {testingReminder && detail ? (
+        <SendTestReminderDialog
+          open={Boolean(testingReminder)}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setTestingReminder(null)
+          }}
+          templateKey={testingReminder.notification_key}
+          reminderLabel={formatReminderOffsetShort(testingReminder.offset_minutes)}
+          mediaUrl={testingReminder.media_url ?? null}
+          onSendTest={(payload) =>
+            testRecipientsService.sendCalendarEntryTest(detail.id, payload)
+          }
+        />
+      ) : null}
     </>
   )
 }

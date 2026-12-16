@@ -5,6 +5,7 @@ import {
   type ActivityReminderItem,
 } from "@/modules/calendar/components/activity-reminders-card"
 import type { TemplateContextVariable } from "@/modules/meta-templates/types"
+import { testRecipientsService } from "@/modules/settings/services/test-recipients.service"
 import { meetingsService } from "../services/meetings.service"
 import type { MeetingSession } from "../types"
 
@@ -139,6 +140,7 @@ export function SessionRemindersTab({
       defaultImageLabel="Portada del culto"
       activityNoun="este culto"
       onPersist={handlePersist}
+      onSendTest={(payload) => testRecipientsService.sendServiceSessionTest(session.id, payload)}
     />
   )
 }
