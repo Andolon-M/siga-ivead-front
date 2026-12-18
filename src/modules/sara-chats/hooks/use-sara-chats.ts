@@ -92,6 +92,18 @@ export function useSaraChats(params?: { search?: string; limit?: number }) {
             ...(payload.last_message_preview !== undefined
               ? { last_message_preview: payload.last_message_preview }
               : {}),
+            ...(payload.last_inbound_at !== undefined ? { last_inbound_at: payload.last_inbound_at } : {}),
+            ...(payload.requires_24h_window !== undefined
+              ? { requires_24h_window: payload.requires_24h_window }
+              : {}),
+            ...(payload.window_24h_active !== undefined
+              ? { window_24h_active: payload.window_24h_active }
+              : {}),
+            ...(payload.window_24h_expires_at !== undefined
+              ? { window_24h_expires_at: payload.window_24h_expires_at }
+              : {}),
+            ...(payload.contact_name !== undefined ? { contact_name: payload.contact_name } : {}),
+            ...(payload.is_confirmed !== undefined ? { is_confirmed: payload.is_confirmed } : {}),
           }
         })
         return updated.sort((a, b) => {
@@ -268,6 +280,24 @@ export function useSaraChatMessages(chatId: string, params?: { limit?: number })
               : {}),
             ...(payload.unread_count !== undefined
               ? { unread_count: payload.unread_count }
+              : {}),
+            ...(payload.last_inbound_at !== undefined
+              ? { last_inbound_at: payload.last_inbound_at }
+              : {}),
+            ...(payload.requires_24h_window !== undefined
+              ? { requires_24h_window: payload.requires_24h_window }
+              : {}),
+            ...(payload.window_24h_active !== undefined
+              ? { window_24h_active: payload.window_24h_active }
+              : {}),
+            ...(payload.window_24h_expires_at !== undefined
+              ? { window_24h_expires_at: payload.window_24h_expires_at }
+              : {}),
+            ...(payload.contact_name !== undefined
+              ? { contact_name: payload.contact_name }
+              : {}),
+            ...(payload.is_confirmed !== undefined
+              ? { is_confirmed: payload.is_confirmed }
               : {}),
           },
         }

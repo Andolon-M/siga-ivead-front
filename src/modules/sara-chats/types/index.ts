@@ -30,9 +30,15 @@ export interface SaraAssignedUser {
 /** Chat en la lista */
 export interface SaraChat {
   id: string
-  member_id: string
+  member_id: string | null
+  contact_name?: string | null
+  is_confirmed?: boolean
   last_platform: string | null
   last_message_at: string | null
+  last_inbound_at?: string | null
+  requires_24h_window?: boolean
+  window_24h_active?: boolean
+  window_24h_expires_at?: string | null
   created_at: string | null
   handling_mode?: SaraChatHandlingMode
   assigned_user_id?: string | null
@@ -42,7 +48,7 @@ export interface SaraChat {
   unread_count?: number
   last_message_preview?: string | null
   last_message_sender?: SaraMessageSenderType | null
-  member: SaraChatMember
+  member: SaraChatMember | null
   platforms: SaraChatPlatform[]
 }
 
@@ -84,10 +90,17 @@ export interface SaraChatMessage {
 export interface SaraChatMessagesResponse {
   chat: {
     id: string
-    member: SaraChatMember
+    member_id?: string | null
+    contact_name?: string | null
+    is_confirmed?: boolean
+    member: SaraChatMember | null
     platforms: SaraChatPlatform[]
     last_platform: string | null
     last_message_at: string | null
+    last_inbound_at?: string | null
+    requires_24h_window?: boolean
+    window_24h_active?: boolean
+    window_24h_expires_at?: string | null
     handling_mode?: SaraChatHandlingMode
     assigned_user?: SaraAssignedUser | null
     takeover_at?: string | null

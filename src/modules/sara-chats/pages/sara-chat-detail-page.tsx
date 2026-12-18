@@ -3,8 +3,10 @@ import { useParams, useNavigate } from "react-router-dom"
 import {
   ArrowLeft,
   Bot,
+  Clock,
   Headset,
   Loader2,
+  Lock,
   Smartphone,
   Send,
   RefreshCw,
@@ -26,6 +28,7 @@ export function SaraChatDetailPage() {
   const [draft, setDraft] = useState("")
   const [isSending, setIsSending] = useState(false)
   const [isTogglingMode, setIsTogglingMode] = useState(false)
+  const [nowTs, setNowTs] = useState(() => Date.now())
   const scrollRef = useRef<HTMLDivElement>(null)
   const prevScrollHeight = useRef<number>(0)
   const lastTypingSentRef = useRef<number>(0)
@@ -45,10 +48,38 @@ export function SaraChatDetailPage() {
   } = useSaraChatMessages(id ?? "", { limit })
 
   const chat = data?.chat
+  const isConfirmed = chat ? (chat.is_confirmed ?? Boolean(chat.member)) : true
   const memberName =
-    [chat?.member?.name, chat?.member?.last_name].filter(Boolean).join(" ") || "Sin nombre"
-  const phone = chat?.member?.cell || "—"
+    [chat?.member?.name, chat?.member?.last_name].filter(Boolean).join(" ") ||
+    chat?.contact_name ||
+    chat?.platforms?.[0]?.platform_id ||
+    "Sin nombre"
+  const phone = chat?.member?.cell || chat?.platforms?.[0]?.platform_id || "—"
   const isHumanMode = chat?.handling_mode === "HUMAN"
+
+  const requires24h = Boolean(chat?.requires_24h_window)
+  const expiresMs = chat?.window_24h_expires_at
+    ? new Date(chat.window_24h_expires_at).getTime()
+    : null
+  const remainingMs = expiresMs !== null ? expiresMs - nowTs : 0
+  const isWindowActive = requires24h
+    ? Boolean(chat?.window_24h_active && remainingMs > 0)
+    : true
+  const isWindowLocked = requires24h && !isWindowActive
+
+  const remainingWindowLabel = (() => {
+    if (!requires24h || !isWindowActive || remainingMs <= 0) return null
+    const totalMinutes = Math.floor(remainingMs / 60_000)
+    const hours = Math.floor(totalMinutes / 60)
+    const minutes = totalMinutes % 60
+    return hours > 0 ? `${hours}h ${minutes}m` : `${Math.max(1, minutes)}m`
+  })()
+
+  useEffect(() => {
+    if (!requires24h) return
+    const interval = setInterval(() => setNowTs(Date.now()), 30_000)
+    return () => clearInterval(interval)
+  }, [requires24h])
 
   const platformIcon = (platform: string) => {
     switch (platform) {
@@ -176,11 +207,18 @@ export function SaraChatDetailPage() {
         {chat ? (
           <div className="flex items-center gap-3 flex-1 min-w-0">
             <div className="shrink-0 w-10 h-10 rounded-full bg-primary flex items-center justify-center text-primary-foreground font-semibold text-sm shadow-sm">
-              {(chat.member?.name?.[0] ?? "?").toUpperCase()}
+              {(memberName[0] ?? "?").toUpperCase()}
             </div>
 
             <div className="min-w-0">
-              <h2 className="font-semibold text-sm truncate">{memberName}</h2>
+              <div className="flex items-center gap-2 min-w-0">
+                <h2 className="font-semibold text-sm truncate">{memberName}</h2>
+                {!isConfirmed && (
+                  <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full shrink-0 bg-orange-500/15 text-orange-600 dark:text-orange-400">
+                    Sin confirmar
+                  </span>
+                )}
+              </div>
               <div className="flex items-center gap-2 text-xs text-muted-foreground flex-wrap">
                 <span>{phone}</span>
                 {chat.platforms?.map((p) => (
@@ -197,6 +235,33 @@ export function SaraChatDetailPage() {
                     {p.platform}
                   </span>
                 ))}
+                {requires24h && (
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium",
+                      isWindowActive
+                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                        : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                    )}
+                    title={
+                      isWindowActive
+                        ? "Ventana de atención de 24 horas de Meta WhatsApp activa"
+                        : "La ventana de 24 horas de Meta WhatsApp ha expirado"
+                    }
+                  >
+                    {isWindowActive ? (
+                      <>
+                        <Clock className="h-3 w-3" />
+                        Ventana 24h ({remainingWindowLabel})
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="h-3 w-3" />
+                        Ventana 24h cerrada
+                      </>
+                    )}
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -212,20 +277,32 @@ export function SaraChatDetailPage() {
             <div
               className={cn(
                 "flex items-center gap-2.5 px-3 py-1.5 rounded-full border transition-colors",
-                isHumanMode
-                  ? "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300"
-                  : "bg-primary/5 border-primary/20 text-primary"
+                isWindowLocked
+                  ? "bg-muted/60 border-border text-muted-foreground opacity-70"
+                  : isHumanMode
+                    ? "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300"
+                    : "bg-primary/5 border-primary/20 text-primary"
               )}
+              title={
+                isWindowLocked
+                  ? "Ventana de 24 horas de WhatsApp cerrada. Espera un mensaje del contacto para habilitar el control humano."
+                  : undefined
+              }
             >
               <div className="flex items-center gap-1.5 text-xs font-medium">
-                {isHumanMode ? (
+                {isWindowLocked ? (
+                  <Lock className="h-3.5 w-3.5" />
+                ) : isHumanMode ? (
                   <Headset className="h-3.5 w-3.5" />
                 ) : (
                   <Bot className="h-3.5 w-3.5" />
                 )}
                 <Label
                   htmlFor="human-takeover-switch"
-                  className="text-xs font-medium cursor-pointer select-none"
+                  className={cn(
+                    "text-xs font-medium select-none",
+                    isWindowLocked ? "cursor-not-allowed" : "cursor-pointer"
+                  )}
                 >
                   {isHumanMode ? "Control humano" : "SARA IA"}
                 </Label>
@@ -243,7 +320,7 @@ export function SaraChatDetailPage() {
                       void handleRelease()
                     }
                   }}
-                  disabled={isTogglingMode}
+                  disabled={isTogglingMode || (isWindowLocked && !isHumanMode)}
                   aria-label="Cambiar entre SARA IA y Control humano"
                 />
               )}
@@ -321,10 +398,18 @@ export function SaraChatDetailPage() {
         )}
       </div>
 
-      {/* Composer para enviar mensajes por WhatsApp */}
+      {/* Composer para enviar mensajes */}
       {chat && (
         <div className="shrink-0 border-t bg-card p-3 space-y-1.5">
-          {!isHumanMode ? (
+          {isWindowLocked ? (
+            <div className="flex items-center gap-2 rounded-lg bg-rose-500/10 border border-rose-500/20 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+              <Lock className="h-4 w-4 shrink-0" />
+              <span>
+                <strong>Ventana de 24 horas de WhatsApp Business cerrada.</strong> El interruptor y el envío libre
+                permanecerán deshabilitados hasta que el contacto envíe un nuevo mensaje.
+              </span>
+            </div>
+          ) : !isHumanMode ? (
             <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
               <span>
                 <strong>SARA IA</strong> está respondiendo automáticamente. Activa el interruptor de{" "}
@@ -340,11 +425,11 @@ export function SaraChatDetailPage() {
                 placeholder="Escribe una respuesta para enviar por WhatsApp..."
                 rows={1}
                 className="min-h-[42px] max-h-32 resize-none"
-                disabled={isSending}
+                disabled={isSending || isWindowLocked}
               />
               <Button
                 onClick={handleSendMessage}
-                disabled={!draft.trim() || isSending}
+                disabled={!draft.trim() || isSending || isWindowLocked}
                 className="shrink-0 gap-1.5 h-[42px]"
               >
                 {isSending ? (
