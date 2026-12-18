@@ -160,6 +160,7 @@ export const API_ENDPOINTS = {
   SETTINGS: {
     GET: "/settings",
     UPDATE: "/settings",
+    GENERAL: "/settings/general",
     VENUES: "/settings/venues",
     VENUE_DETAIL: (id: string | number) => `/settings/venues/${id}`,
     SPECIAL_SERVICE_TYPES: "/settings/special-service-types",

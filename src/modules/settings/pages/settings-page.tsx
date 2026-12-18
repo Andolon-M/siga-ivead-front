@@ -4,6 +4,7 @@ import {
   Building2,
   Eye,
   FlaskConical,
+  Globe,
   KeyRound,
   Settings,
   Sparkles,
@@ -22,8 +23,10 @@ import { SpecialServiceTypesTab } from "../components/special-service-types-tab"
 import { MinistryRolesTab } from "../components/ministry-roles-tab"
 import { ApiTokensTab } from "../components/api-tokens-tab"
 import { TestRecipientsTab } from "../components/test-recipients-tab"
+import { GeneralSettingsTab } from "../components/general-settings-tab"
 
 type SettingsTabKey =
+  | "general"
   | "venues"
   | "special-services"
   | "ministry-roles"
@@ -31,6 +34,7 @@ type SettingsTabKey =
   | "api-tokens"
 
 const VALID_TABS = new Set<SettingsTabKey>([
+  "general",
   "venues",
   "special-services",
   "ministry-roles",
@@ -88,7 +92,12 @@ export function SettingsPage() {
 
       {/* Pestañas del Centro de Configuración */}
       <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">
-        <TabsList className="grid grid-cols-2 lg:grid-cols-5 w-full h-auto p-1 bg-muted rounded-xl gap-1">
+        <TabsList className="grid grid-cols-2 lg:grid-cols-6 w-full h-auto p-1 bg-muted rounded-xl gap-1">
+          <TabsTrigger value="general" className="py-2.5 gap-2 text-xs sm:text-sm">
+            <Globe className="h-4 w-4 shrink-0" />
+            <span className="truncate">General</span>
+          </TabsTrigger>
+
           <TabsTrigger value="venues" className="py-2.5 gap-2 text-xs sm:text-sm">
             <Building2 className="h-4 w-4 shrink-0" />
             <span className="truncate">Espacios</span>
@@ -139,6 +148,10 @@ export function SettingsPage() {
             )}
           </TabsTrigger>
         </TabsList>
+
+        <TabsContent value="general" className="mt-0">
+          <GeneralSettingsTab canManage={canManage} />
+        </TabsContent>
 
         <TabsContent value="venues" className="mt-0">
           <VenuesTab canManage={canManage} onCountChange={setVenuesCount} />

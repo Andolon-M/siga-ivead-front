@@ -1,8 +1,71 @@
 /**
- * Utilidades para formatear y manipular fechas
- * Maneja correctamente las fechas que vienen del backend en formato UTC
- * evitando problemas de conversión de zona horaria
+ * Utilidad centralizada de fecha y hora — SIGA-IVEAD (Frontend).
+ *
+ * REGLA OBLIGATORIA DEL SISTEMA:
+ * - La base de datos almacena todos los campos `DateTime` en UTC real.
+ * - En el frontend (panel administrativo y página web pública/landing), las fechas y horas
+ *   de campos `DateTime` reales SIEMPRE se muestran en la **zona horaria local del navegador
+ *   del usuario** (`formatLocalDateShort`, `formatLocalDateLong`, `formatLocalTimeShort`,
+ *   `formatLocalTime24`, `formatTimeFromISO`).
+ * - Para construir timestamps al enviar al backend, usar `buildLocalIsoDateTime` (convierte
+ *   desde la hora local del usuario a UTC real `.toISOString()`).
+ * - Los recordatorios de WhatsApp en el backend usan la **zona horaria fija configurada en
+ *   Configuración del Sistema** (`system_settings.system_timezone`).
+ * - Para campos SOLO FECHA (`@db.Date` sin hora, como `birthdate` o `session_date`): usar
+ *   `extractDateOnly`, `formatDateShort`, `formatDateLong`.
  */
+
+export const DEFAULT_LOCALE = "es-CO"
+
+/**
+ * Retorna el identificador IANA de la zona horaria del navegador del usuario.
+ */
+export function getBrowserTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Bogota"
+  } catch {
+    return "America/Bogota"
+  }
+}
+
+/**
+ * Construye un string ISO en UTC real a partir de fecha (YYYY-MM-DD) y hora (HH:mm)
+ * en la zona horaria local del navegador del usuario.
+ */
+export function buildLocalIsoDateTime(dateStr: string, timeHHMM: string): string {
+  const cleanDate = dateStr.split("T")[0]
+  const [year, month, day] = cleanDate.split("-").map(Number)
+  const [rawH, rawM] = timeHHMM.split(":").map(Number)
+  const hours = Number.isFinite(rawH) ? rawH : 0
+  const minutes = Number.isFinite(rawM) ? rawM : 0
+  return new Date(year, month - 1, day, hours, minutes, 0, 0).toISOString()
+}
+
+/**
+ * Formatea una fecha/hora en una zona horaria IANA específica (útil para vista previa en Configuración).
+ */
+export function formatDateTimeInTimeZone(
+  value: Date | string,
+  timeZone: string,
+  locale: string = DEFAULT_LOCALE
+): string {
+  try {
+    const date = value instanceof Date ? value : new Date(value)
+    if (Number.isNaN(date.getTime())) return String(value)
+    return new Intl.DateTimeFormat(locale, {
+      timeZone,
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    }).format(date)
+  } catch {
+    return String(value)
+  }
+}
 
 /**
  * Extrae solo la parte de la fecha (YYYY-MM-DD) de una cadena de fecha ISO
@@ -94,11 +157,10 @@ export function formatDateShort(dateString: string, locale: string = "es-CO"): s
 }
 
 /**
- * Formatea un timestamp ISO completo (con hora) en la zona horaria local del usuario.
- * Usar para campos DateTime reales como sesiones de eventos, reuniones o created_at
- * (NO usar formatDateShort porque ese corta el string en UTC).
+ * Formatea un timestamp ISO completo (con hora) en la zona horaria local del navegador del usuario.
+ * Usar para campos DateTime reales como sesiones de eventos, cultos, reuniones o created_at.
  */
-export function formatLocalDateShort(dateString: string, locale: string = "es-CO"): string {
+export function formatLocalDateShort(dateString: string, locale: string = DEFAULT_LOCALE): string {
   try {
     const date = new Date(dateString)
     if (Number.isNaN(date.getTime())) return dateString
@@ -113,16 +175,51 @@ export function formatLocalDateShort(dateString: string, locale: string = "es-CO
 }
 
 /**
- * Formatea la hora de un timestamp ISO completo en la zona horaria local del usuario.
+ * Formatea fecha larga de un timestamp ISO completo en la zona horaria local del navegador del usuario.
  */
-export function formatLocalTimeShort(dateString: string, locale: string = "es-CO"): string {
+export function formatLocalDateLong(dateString: string, locale: string = DEFAULT_LOCALE): string {
+  try {
+    const date = new Date(dateString)
+    if (Number.isNaN(date.getTime())) return dateString
+    return date.toLocaleDateString(locale, {
+      weekday: "long",
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+    })
+  } catch {
+    return dateString
+  }
+}
+
+/**
+ * Formatea la hora (12h) de un timestamp ISO completo en la zona horaria local del usuario (ej: "9:00 a. m.").
+ */
+export function formatLocalTimeShort(dateString: string, locale: string = DEFAULT_LOCALE): string {
   try {
     const date = new Date(dateString)
     if (Number.isNaN(date.getTime())) return ""
     return date.toLocaleTimeString(locale, {
       hour: "numeric",
       minute: "2-digit",
+      hour12: true,
     })
+  } catch {
+    return ""
+  }
+}
+
+/**
+ * Formatea la hora en formato 24h (HH:mm) de un timestamp ISO completo en la zona horaria local del usuario.
+ * Ideal para inputs <input type="time"> y tarjetas de horario.
+ */
+export function formatLocalTime24(dateString: string): string {
+  try {
+    const date = new Date(dateString)
+    if (Number.isNaN(date.getTime())) return ""
+    const hours = String(date.getHours()).padStart(2, "0")
+    const minutes = String(date.getMinutes()).padStart(2, "0")
+    return `${hours}:${minutes}`
   } catch {
     return ""
   }
@@ -201,20 +298,10 @@ export function formatDateForInput(dateString: string): string {
 }
 
 /**
- * Formatea hora de un string ISO (HH:MM)
- * 
- * @param dateString - Fecha en formato ISO (ej: "2026-02-02T10:00:00.000Z")
- * @returns Hora formateada (ej: "10:00")
+ * Formatea hora de un string ISO (HH:MM) en la zona horaria local del navegador del usuario.
  */
 export function formatTimeFromISO(dateString: string): string {
-  try {
-    const date = new Date(dateString)
-    const hours = date.getUTCHours().toString().padStart(2, "0")
-    const minutes = date.getUTCMinutes().toString().padStart(2, "0")
-    return `${hours}:${minutes}`
-  } catch {
-    return ""
-  }
+  return formatLocalTime24(dateString)
 }/**
  * Obtiene el día de la semana abreviado (LUN, MAR, etc.)
  */
