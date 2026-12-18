@@ -30,6 +30,7 @@ export function SaraChatDetailPage() {
   const [isTogglingMode, setIsTogglingMode] = useState(false)
   const [nowTs, setNowTs] = useState(() => Date.now())
   const scrollRef = useRef<HTMLDivElement>(null)
+  const bottomRef = useRef<HTMLDivElement>(null)
   const prevScrollHeight = useRef<number>(0)
   const lastTypingSentRef = useRef<number>(0)
   const typingIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -99,17 +100,27 @@ export function SaraChatDetailPage() {
     }
   }
 
+  const lastMessageId = messages.length > 0 ? String(messages[messages.length - 1]?.id ?? "") : ""
+
   useLayoutEffect(() => {
-    if (!scrollRef.current) return
+    const container = scrollRef.current
+    if (!container || isLoading) return
 
     if (pagination.page === 1) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+      container.scrollTop = container.scrollHeight
+      const frame = requestAnimationFrame(() => {
+        if (scrollRef.current) {
+          scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+        }
+        bottomRef.current?.scrollIntoView({ behavior: "auto", block: "end" })
+      })
+      return () => cancelAnimationFrame(frame)
     } else if (prevScrollHeight.current > 0) {
-      const diff = scrollRef.current.scrollHeight - prevScrollHeight.current
-      scrollRef.current.scrollTop = diff
+      const diff = container.scrollHeight - prevScrollHeight.current
+      container.scrollTop = diff
       prevScrollHeight.current = 0
     }
-  }, [messages.length, pagination.page])
+  }, [id, isLoading, messages.length, lastMessageId, pagination.page, typingState?.is_typing])
 
   const handleTakeover = async () => {
     if (!id) return
@@ -394,6 +405,7 @@ export function SaraChatDetailPage() {
                 <span>{typingState.label}</span>
               </div>
             )}
+            <div ref={bottomRef} />
           </div>
         )}
       </div>
