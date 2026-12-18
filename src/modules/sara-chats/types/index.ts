@@ -1,6 +1,9 @@
 /**
- * Tipos para el módulo de chats administrativos de Sara.
+ * Tipos para el módulo de chats administrativos de Sara (tiempo real + control humano).
  */
+
+export type SaraChatHandlingMode = "BOT" | "HUMAN"
+export type SaraMessageSenderType = "USER" | "BOT" | "AGENT"
 
 /** Información de un miembro vinculado a un chat */
 export interface SaraChatMember {
@@ -19,6 +22,11 @@ export interface SaraChatPlatform {
   verified: boolean
 }
 
+export interface SaraAssignedUser {
+  id: string
+  email: string
+}
+
 /** Chat en la lista */
 export interface SaraChat {
   id: string
@@ -26,6 +34,14 @@ export interface SaraChat {
   last_platform: string | null
   last_message_at: string | null
   created_at: string | null
+  handling_mode?: SaraChatHandlingMode
+  assigned_user_id?: string | null
+  assigned_user?: SaraAssignedUser | null
+  takeover_at?: string | null
+  bot_paused_until?: string | null
+  unread_count?: number
+  last_message_preview?: string | null
+  last_message_sender?: SaraMessageSenderType | null
   member: SaraChatMember
   platforms: SaraChatPlatform[]
 }
@@ -44,12 +60,20 @@ export interface SaraChatsListResponse {
   pagination: Pagination
 }
 
-/** Mensaje individual del chat (de PostgreSQL) */
+/** Mensaje individual del chat (MySQL sara_messages o fallback histórico PostgreSQL) */
 export interface SaraChatMessage {
-  id: number
-  session_id: string
-  message: {
-    type: 'human' | 'ai'
+  id: string | number
+  chat_id?: string
+  session_id?: string
+  sender_type?: SaraMessageSenderType
+  direction?: "INBOUND" | "OUTBOUND"
+  sent_by_user?: SaraAssignedUser | null
+  content?: string
+  message_type?: string
+  media_url?: string | null
+  status?: string
+  message?: {
+    type: "human" | "ai" | "system" | "tool" | "function"
     content: string
     additional_kwargs?: Record<string, unknown>
   }
@@ -64,6 +88,11 @@ export interface SaraChatMessagesResponse {
     platforms: SaraChatPlatform[]
     last_platform: string | null
     last_message_at: string | null
+    handling_mode?: SaraChatHandlingMode
+    assigned_user?: SaraAssignedUser | null
+    takeover_at?: string | null
+    bot_paused_until?: string | null
+    unread_count?: number
   }
   messages: SaraChatMessage[]
   pagination: Pagination

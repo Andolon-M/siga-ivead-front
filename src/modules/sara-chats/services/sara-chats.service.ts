@@ -1,5 +1,9 @@
 import { API_ENDPOINTS, axiosInstance, type ApiResponse } from "@/shared/api"
-import type { SaraChatsListResponse, SaraChatMessagesResponse } from "../types"
+import type {
+  SaraChatMessage,
+  SaraChatMessagesResponse,
+  SaraChatsListResponse,
+} from "../types"
 
 export const saraChatsService = {
   async getChats(params?: {
@@ -21,6 +25,32 @@ export const saraChatsService = {
     const response = await axiosInstance.get<ApiResponse<SaraChatMessagesResponse>>(
       API_ENDPOINTS.SARA_ADMIN.CHAT_MESSAGES(chatId),
       { params }
+    )
+    return response.data.data
+  },
+
+  async takeoverChat(chatId: string) {
+    const response = await axiosInstance.post<ApiResponse<any>>(
+      API_ENDPOINTS.SARA_ADMIN.CHAT_TAKEOVER(chatId)
+    )
+    return response.data.data
+  },
+
+  async releaseChat(chatId: string) {
+    const response = await axiosInstance.post<ApiResponse<any>>(
+      API_ENDPOINTS.SARA_ADMIN.CHAT_RELEASE(chatId)
+    )
+    return response.data.data
+  },
+
+  async markAsRead(chatId: string) {
+    await axiosInstance.post(API_ENDPOINTS.SARA_ADMIN.CHAT_READ(chatId))
+  },
+
+  async sendMessage(chatId: string, content: string): Promise<SaraChatMessage> {
+    const response = await axiosInstance.post<ApiResponse<SaraChatMessage>>(
+      API_ENDPOINTS.SARA_ADMIN.CHAT_MESSAGES(chatId),
+      { content }
     )
     return response.data.data
   },

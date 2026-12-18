@@ -1,5 +1,5 @@
 import { cn } from "@/shared/lib/utils"
-import { Wrench } from "lucide-react"
+import { Bot, FileText, Headset, Wrench } from "lucide-react"
 import type { SaraChatMessage } from "../types"
 
 interface MessageBubbleProps {
@@ -7,28 +7,39 @@ interface MessageBubbleProps {
 }
 
 export function MessageBubble({ message }: MessageBubbleProps) {
-  const msgType = message.message?.type as string || ""
-  const isAi = msgType === "ai" || msgType === "system"
-  const content = message.message?.content ?? ""
+  const legacyType = (message.message?.type as string) || ""
+  const senderType =
+    message.sender_type ||
+    (legacyType === "human" ? "USER" : legacyType === "ai" || legacyType === "system" ? "BOT" : undefined)
+
+  const isUser = senderType === "USER"
+  const isAgent = senderType === "AGENT"
+  const isBot = senderType === "BOT"
+
+  const content = message.content ?? message.message?.content ?? ""
   const timestamp = message.created_at
     ? new Date(message.created_at).toLocaleString("es-CO", {
         day: "2-digit",
         month: "short",
-        hour: "2-digit",
+        hour: "numeric",
         minute: "2-digit",
+        hour12: true,
       })
     : null
 
   const source = message.message?.additional_kwargs?.source as string | undefined
 
-  // Detectar si es una acción o resultado de herramienta (LangChain / Agente)
+  // Detectar si es una acción o resultado de herramienta (LangChain / Agente en historial legacy)
   const isToolAction = content.startsWith("Calling ") && content.includes(" with input:")
-  const isToolResult = msgType === "tool" || msgType === "function" || (content.startsWith("[{") && content.includes('"status"'))
+  const isToolResult =
+    legacyType === "tool" ||
+    legacyType === "function" ||
+    (content.startsWith("[{") && content.includes('"status"'))
 
   if (isToolAction || isToolResult) {
     let summary = isToolResult ? "Resultado de herramienta" : "Llamada a herramienta"
     let parsedContent = content
-    
+
     if (isToolAction) {
       const parts = content.split(" with input:\n")
       if (parts.length > 1) {
@@ -54,24 +65,98 @@ export function MessageBubble({ message }: MessageBubbleProps) {
   }
 
   return (
-    <div className={cn("flex flex-col max-w-[85%] md:max-w-[70%]", isAi ? "self-start" : "self-end")}>
+    <div
+      className={cn(
+        "flex flex-col max-w-[85%] md:max-w-[70%]",
+        isUser ? "self-start" : "self-end"
+      )}
+    >
+      {/* Etiqueta de remitente para mensajes salientes (SARA vs Asesor humano) */}
+      {!isUser && (
+        <span className="text-[10px] font-medium text-muted-foreground mb-0.5 self-end inline-flex items-center gap-1 px-1">
+          {isAgent ? (
+            <>
+              <Headset className="h-3 w-3 text-amber-600" />
+              {message.sent_by_user?.email || "Asesor humano"}
+            </>
+          ) : (
+            <>
+              <Bot className="h-3 w-3 text-primary" />
+              SARA IA
+            </>
+          )}
+        </span>
+      )}
+
       {/* Bubble */}
       <div
         className={cn(
-          "px-3 py-2 text-[14.5px] leading-relaxed shadow-sm flex flex-col",
-          isAi
+          "px-3.5 py-2 text-[14.5px] leading-relaxed shadow-sm flex flex-col gap-1.5",
+          isUser
             ? "bg-card text-foreground rounded-2xl rounded-tl-sm border border-border/50"
-            : "bg-primary text-primary-foreground rounded-2xl rounded-tr-sm"
+            : isAgent
+              ? "bg-emerald-600 text-white rounded-2xl rounded-tr-sm"
+              : "bg-primary text-primary-foreground rounded-2xl rounded-tr-sm"
         )}
       >
-        {/* Content */}
-        <p className="whitespace-pre-wrap break-words">{content}</p>
+        {/* Vista previa multimedia si existe media_url */}
+        {message.media_url && (message.message_type === "image" || message.message_type === "sticker") && (
+          <a href={message.media_url} target="_blank" rel="noreferrer" className="block">
+            <img
+              src={message.media_url}
+              alt={message.message_type === "sticker" ? "Sticker" : "Imagen"}
+              className={cn(
+                "rounded-xl object-contain bg-muted/20",
+                message.message_type === "sticker" ? "max-h-36 max-w-36" : "max-h-72 w-auto"
+              )}
+              loading="lazy"
+            />
+          </a>
+        )}
 
-        {/* Metadata row */}
-        <div className={cn(
-          "flex items-center gap-1.5 text-[10px] mt-1 self-end shrink-0",
-          isAi ? "text-muted-foreground" : "text-primary-foreground/80"
-        )}>
+        {message.media_url && (message.message_type === "audio" || message.message_type === "voice") && (
+          <audio controls src={message.media_url} className="max-w-full h-9" />
+        )}
+
+        {message.media_url && message.message_type === "video" && (
+          <video
+            controls
+            src={message.media_url}
+            className="rounded-xl max-h-72 max-w-full bg-black"
+          />
+        )}
+
+        {message.media_url && message.message_type === "document" && (
+          <a
+            href={message.media_url}
+            target="_blank"
+            rel="noreferrer"
+            className={cn(
+              "flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium border transition-colors",
+              isUser
+                ? "bg-muted/50 border-border hover:bg-muted text-foreground"
+                : "bg-white/10 border-white/20 hover:bg-white/20 text-white"
+            )}
+          >
+            <FileText className="h-4 w-4 shrink-0" />
+            <span className="truncate underline">Ver / descargar documento</span>
+          </a>
+        )}
+
+        {content && <p className="whitespace-pre-wrap break-words">{content}</p>}
+
+        <div
+          className={cn(
+            "flex items-center gap-1.5 text-[10px] mt-1 self-end shrink-0",
+            isUser
+              ? "text-muted-foreground"
+              : isAgent
+                ? "text-emerald-100"
+                : isBot
+                  ? "text-primary-foreground/80"
+                  : "text-muted-foreground"
+          )}
+        >
           {source && source !== "user" && (
             <span className="capitalize opacity-80">{source.replace(/_/g, " ")}</span>
           )}
