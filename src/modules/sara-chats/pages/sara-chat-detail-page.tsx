@@ -12,6 +12,8 @@ import {
 import { toast } from "sonner"
 import { cn } from "@/shared/lib/utils"
 import { Button } from "@/shared/components/ui/button"
+import { Label } from "@/shared/components/ui/label"
+import { Switch } from "@/shared/components/ui/switch"
 import { Textarea } from "@/shared/components/ui/textarea"
 import { MessageBubble } from "../components/message-bubble"
 import { useSaraChatMessages } from "../hooks/use-sara-chats"
@@ -172,57 +174,48 @@ export function SaraChatDetailPage() {
           </div>
         )}
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-3 shrink-0">
           {chat && (
             <div
               className={cn(
-                "flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full",
+                "flex items-center gap-2.5 px-3 py-1.5 rounded-full border transition-colors",
                 isHumanMode
-                  ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                  : "bg-primary/10 text-primary"
+                  ? "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300"
+                  : "bg-primary/5 border-primary/20 text-primary"
               )}
             >
-              {isHumanMode ? <Headset className="h-3.5 w-3.5" /> : <Bot className="h-3.5 w-3.5" />}
-              <span>
-                {isHumanMode
-                  ? `Control humano${chat.assigned_user?.email ? ` (${chat.assigned_user.email})` : ""}`
-                  : "SARA IA activa"}
-              </span>
-            </div>
-          )}
-
-          {chat &&
-            (isHumanMode ? (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleRelease}
-                disabled={isTogglingMode}
-                className="gap-1.5"
-              >
-                {isTogglingMode ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <div className="flex items-center gap-1.5 text-xs font-medium">
+                {isHumanMode ? (
+                  <Headset className="h-3.5 w-3.5" />
                 ) : (
                   <Bot className="h-3.5 w-3.5" />
                 )}
-                Devolver a SARA
-              </Button>
-            ) : (
-              <Button
-                variant="default"
-                size="sm"
-                onClick={handleTakeover}
-                disabled={isTogglingMode}
-                className="gap-1.5"
-              >
-                {isTogglingMode ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Headset className="h-3.5 w-3.5" />
-                )}
-                Tomar control
-              </Button>
-            ))}
+                <Label
+                  htmlFor="human-takeover-switch"
+                  className="text-xs font-medium cursor-pointer select-none"
+                >
+                  {isHumanMode ? "Control humano" : "SARA IA"}
+                </Label>
+              </div>
+              {isTogglingMode ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Switch
+                  id="human-takeover-switch"
+                  checked={isHumanMode}
+                  onCheckedChange={(checked) => {
+                    if (checked) {
+                      void handleTakeover()
+                    } else {
+                      void handleRelease()
+                    }
+                  }}
+                  disabled={isTogglingMode}
+                  aria-label="Cambiar entre SARA IA y Control humano"
+                />
+              )}
+            </div>
+          )}
 
           <Button variant="outline" size="sm" onClick={refetch} disabled={isLoading}>
             <RefreshCw className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`} />
@@ -292,38 +285,38 @@ export function SaraChatDetailPage() {
       {/* Composer para enviar mensajes por WhatsApp */}
       {chat && (
         <div className="shrink-0 border-t bg-card p-3 space-y-1.5">
-          {!isHumanMode && (
-            <p className="text-[11px] text-muted-foreground">
-              SARA IA está respondiendo automáticamente. Al escribir y enviar un mensaje, tomarás control humano (con retorno automático a SARA tras 24h sin actividad humana).
-            </p>
+          {!isHumanMode ? (
+            <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+              <span>
+                <strong>SARA IA</strong> está respondiendo automáticamente. Activa el interruptor de{" "}
+                <strong>Control humano</strong> arriba si deseas responder manualmente.
+              </span>
+            </div>
+          ) : (
+            <div className="flex items-end gap-2">
+              <Textarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder="Escribe una respuesta para enviar por WhatsApp..."
+                rows={1}
+                className="min-h-[42px] max-h-32 resize-none"
+                disabled={isSending}
+              />
+              <Button
+                onClick={handleSendMessage}
+                disabled={!draft.trim() || isSending}
+                className="shrink-0 gap-1.5 h-[42px]"
+              >
+                {isSending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Send className="h-4 w-4" />
+                )}
+                Enviar
+              </Button>
+            </div>
           )}
-          <div className="flex items-end gap-2">
-            <Textarea
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder={
-                isHumanMode
-                  ? "Escribe una respuesta para enviar por WhatsApp..."
-                  : "Escribe para tomar control y responder por WhatsApp..."
-              }
-              rows={1}
-              className="min-h-[42px] max-h-32 resize-none"
-              disabled={isSending}
-            />
-            <Button
-              onClick={handleSendMessage}
-              disabled={!draft.trim() || isSending}
-              className="shrink-0 gap-1.5 h-[42px]"
-            >
-              {isSending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Send className="h-4 w-4" />
-              )}
-              Enviar
-            </Button>
-          </div>
         </div>
       )}
     </div>
