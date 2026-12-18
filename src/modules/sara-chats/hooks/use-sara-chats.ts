@@ -57,10 +57,17 @@ export function useSaraChats(params?: { search?: string; limit?: number }) {
     void fetchChats(1, false)
   }, [fetchChats, params?.search])
 
-  // Suscripción Socket.IO en tiempo real para la lista de chats
+  // Suscripción Socket.IO en tiempo real para la lista de chats (con re-suscripción en reconexión)
   useEffect(() => {
     const socket = getSharedSocket()
-    socket.emit("sara:subscribe_admin")
+    const subscribe = () => {
+      socket.emit("sara:subscribe_admin")
+    }
+    if (socket.connected) {
+      subscribe()
+    } else {
+      socket.connect()
+    }
 
     const handleChatUpdated = (payload: any) => {
       const targetId = String(payload?.chat_id ?? "")
@@ -95,8 +102,10 @@ export function useSaraChats(params?: { search?: string; limit?: number }) {
       })
     }
 
+    socket.on("connect", subscribe)
     socket.on("sara:chat_updated", handleChatUpdated)
     return () => {
+      socket.off("connect", subscribe)
       socket.off("sara:chat_updated", handleChatUpdated)
       socket.emit("sara:unsubscribe_admin")
     }
@@ -193,11 +202,18 @@ export function useSaraChatMessages(chatId: string, params?: { limit?: number })
     }
   }, [fetchMessages, chatId])
 
-  // Suscripción Socket.IO para mensajes y estado del chat en vivo
+  // Suscripción Socket.IO para mensajes y estado del chat en vivo (con re-suscripción en reconexión)
   useEffect(() => {
     if (!chatId) return
     const socket = getSharedSocket()
-    socket.emit("sara:subscribe_chat", chatId)
+    const subscribe = () => {
+      socket.emit("sara:subscribe_chat", String(chatId))
+    }
+    if (socket.connected) {
+      subscribe()
+    } else {
+      socket.connect()
+    }
 
     const handleNewMessage = (msg: SaraChatMessage) => {
       if (String(msg?.chat_id ?? "") !== String(chatId)) return
@@ -258,15 +274,17 @@ export function useSaraChatMessages(chatId: string, params?: { limit?: number })
       })
     }
 
+    socket.on("connect", subscribe)
     socket.on("sara:message_created", handleNewMessage)
     socket.on("sara:chat_updated", handleChatUpdated)
     socket.on("sara:typing", handleTyping)
 
     return () => {
+      socket.off("connect", subscribe)
       socket.off("sara:message_created", handleNewMessage)
       socket.off("sara:chat_updated", handleChatUpdated)
       socket.off("sara:typing", handleTyping)
-      socket.emit("sara:unsubscribe_chat", chatId)
+      socket.emit("sara:unsubscribe_chat", String(chatId))
     }
   }, [chatId])
 
