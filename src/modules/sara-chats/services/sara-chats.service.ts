@@ -53,10 +53,17 @@ export const saraChatsService = {
     })
   },
 
-  async sendMessage(chatId: string, content: string): Promise<SaraChatMessage> {
+  async sendMessage(
+    chatId: string,
+    content: string,
+    replyToWaMessageId?: string
+  ): Promise<SaraChatMessage> {
     const response = await axiosInstance.post<ApiResponse<SaraChatMessage>>(
       API_ENDPOINTS.SARA_ADMIN.CHAT_MESSAGES(chatId),
-      { content }
+      {
+        content,
+        ...(replyToWaMessageId ? { reply_to_wa_message_id: replyToWaMessageId } : {}),
+      }
     )
     return response.data.data
   },

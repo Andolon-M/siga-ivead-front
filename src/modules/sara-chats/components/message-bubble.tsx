@@ -1,12 +1,14 @@
 import { cn } from "@/shared/lib/utils"
-import { Bot, FileText, Headset, Wrench } from "lucide-react"
+import { Bot, FileText, Headset, Reply, Wrench } from "lucide-react"
 import type { SaraChatMessage } from "../types"
 
 interface MessageBubbleProps {
   message: SaraChatMessage
+  canReply?: boolean
+  onReply?: (message: SaraChatMessage) => void
 }
 
-export function MessageBubble({ message }: MessageBubbleProps) {
+export function MessageBubble({ message, canReply, onReply }: MessageBubbleProps) {
   const legacyType = (message.message?.type as string) || ""
   const senderType =
     message.sender_type ||
@@ -64,10 +66,15 @@ export function MessageBubble({ message }: MessageBubbleProps) {
     )
   }
 
+  const replyTo = message.metadata?.reply_to
+  const reactions = Array.isArray(message.metadata?.reactions)
+    ? message.metadata.reactions.filter((r) => Boolean(r?.emoji))
+    : []
+
   return (
     <div
       className={cn(
-        "flex flex-col max-w-[85%] md:max-w-[70%]",
+        "group flex flex-col max-w-[85%] md:max-w-[70%]",
         isUser ? "self-start" : "self-end"
       )}
     >
@@ -88,17 +95,38 @@ export function MessageBubble({ message }: MessageBubbleProps) {
         </span>
       )}
 
-      {/* Bubble */}
-      <div
-        className={cn(
-          "px-3.5 py-2 text-[14.5px] leading-relaxed shadow-sm flex flex-col gap-1.5",
-          isUser
-            ? "bg-card text-foreground rounded-2xl rounded-tl-sm border border-border/50"
-            : isAgent
-              ? "bg-emerald-600 text-white rounded-2xl rounded-tr-sm"
-              : "bg-primary text-primary-foreground rounded-2xl rounded-tr-sm"
-        )}
-      >
+      {/* Bubble + botón de responder */}
+      <div className={cn("flex items-center gap-1.5", isUser ? "flex-row" : "flex-row-reverse")}>
+        <div
+          className={cn(
+            "relative px-3.5 py-2 text-[14.5px] leading-relaxed shadow-sm flex flex-col gap-1.5",
+            isUser
+              ? "bg-card text-foreground rounded-2xl rounded-tl-sm border border-border/50"
+              : isAgent
+                ? "bg-emerald-600 text-white rounded-2xl rounded-tr-sm"
+                : "bg-primary text-primary-foreground rounded-2xl rounded-tr-sm"
+          )}
+        >
+          {/* Mensaje citado (reply_to) */}
+          {replyTo && (
+            <div
+              className={cn(
+                "rounded-lg px-2.5 py-1.5 text-xs border-l-2",
+                isUser
+                  ? "bg-muted/60 border-primary text-muted-foreground"
+                  : "bg-black/15 border-white/70 text-white/90"
+              )}
+            >
+              <p className="font-semibold text-[11px]">
+                {replyTo.sender_type === "BOT"
+                  ? "SARA IA"
+                  : replyTo.sender_type === "AGENT"
+                    ? "Asesor"
+                    : "Usuario"}
+              </p>
+              <p className="line-clamp-2 opacity-90">{replyTo.content}</p>
+            </div>
+          )}
         {/* Vista previa multimedia si existe media_url */}
         {message.media_url && (message.message_type === "image" || message.message_type === "sticker") && (
           <a href={message.media_url} target="_blank" rel="noreferrer" className="block">
@@ -162,7 +190,40 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           )}
           {timestamp && <span>{timestamp}</span>}
         </div>
+        </div>
+
+        {canReply && message.wa_message_id && onReply && (
+          <button
+            type="button"
+            onClick={() => onReply(message)}
+            title="Responder citando este mensaje"
+            className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity p-1.5 rounded-full hover:bg-background/80 text-muted-foreground hover:text-foreground shrink-0 cursor-pointer"
+          >
+            <Reply className="h-3.5 w-3.5" />
+          </button>
+        )}
       </div>
+
+      {/* Reacciones con emoji */}
+      {reactions.length > 0 && (
+        <div
+          className={cn(
+            "flex items-center gap-1 -mt-1.5 z-10 px-1",
+            isUser ? "self-start" : "self-end"
+          )}
+        >
+          <span className="inline-flex items-center gap-1 rounded-full bg-card border border-border shadow-sm px-2 py-0.5 text-xs">
+            {reactions.map((r, idx) => (
+              <span
+                key={`${r.actor}-${idx}`}
+                title={r.actor === "BOT" ? "Reacción de SARA IA" : "Reacción del usuario"}
+              >
+                {r.emoji}
+              </span>
+            ))}
+          </span>
+        </div>
+      )}
     </div>
   )
 }

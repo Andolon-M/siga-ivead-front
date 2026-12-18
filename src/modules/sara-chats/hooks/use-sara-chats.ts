@@ -241,6 +241,13 @@ export function useSaraChatMessages(chatId: string, params?: { limit?: number })
       }
     }
 
+    const handleMessageUpdated = (msg: SaraChatMessage) => {
+      if (String(msg?.chat_id ?? "") !== String(chatId)) return
+      setMessages((prev) =>
+        prev.map((m) => (String(m.id) === String(msg.id) ? { ...m, ...msg } : m))
+      )
+    }
+
     const handleTyping = (payload: any) => {
       if (String(payload?.chat_id ?? "") !== String(chatId)) return
       if (payload.is_typing) {
@@ -306,12 +313,14 @@ export function useSaraChatMessages(chatId: string, params?: { limit?: number })
 
     socket.on("connect", subscribe)
     socket.on("sara:message_created", handleNewMessage)
+    socket.on("sara:message_updated", handleMessageUpdated)
     socket.on("sara:chat_updated", handleChatUpdated)
     socket.on("sara:typing", handleTyping)
 
     return () => {
       socket.off("connect", subscribe)
       socket.off("sara:message_created", handleNewMessage)
+      socket.off("sara:message_updated", handleMessageUpdated)
       socket.off("sara:chat_updated", handleChatUpdated)
       socket.off("sara:typing", handleTyping)
       socket.emit("sara:unsubscribe_chat", String(chatId))

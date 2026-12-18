@@ -66,17 +66,38 @@ export interface SaraChatsListResponse {
   pagination: Pagination
 }
 
+export interface SaraMessageReplyTo {
+  id?: string
+  wa_message_id?: string | null
+  content: string
+  sender_type?: SaraMessageSenderType | string
+}
+
+export interface SaraMessageReaction {
+  emoji: string
+  actor: "USER" | "BOT" | "AGENT" | string
+  at?: string
+}
+
+export interface SaraMessageMetadata {
+  reply_to?: SaraMessageReplyTo
+  reactions?: SaraMessageReaction[]
+  [key: string]: unknown
+}
+
 /** Mensaje individual del chat (MySQL sara_messages o fallback histórico PostgreSQL) */
 export interface SaraChatMessage {
   id: string | number
   chat_id?: string
   session_id?: string
+  wa_message_id?: string | null
   sender_type?: SaraMessageSenderType
   direction?: "INBOUND" | "OUTBOUND"
   sent_by_user?: SaraAssignedUser | null
   content?: string
   message_type?: string
   media_url?: string | null
+  metadata?: SaraMessageMetadata | null
   status?: string
   message?: {
     type: "human" | "ai" | "system" | "tool" | "function"

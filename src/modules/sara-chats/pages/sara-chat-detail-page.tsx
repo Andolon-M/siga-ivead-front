@@ -7,9 +7,11 @@ import {
   Headset,
   Loader2,
   Lock,
+  Reply,
   Smartphone,
   Send,
   RefreshCw,
+  X,
 } from "lucide-react"
 import { toast } from "sonner"
 import { cn } from "@/shared/lib/utils"
@@ -20,12 +22,14 @@ import { Textarea } from "@/shared/components/ui/textarea"
 import { MessageBubble } from "../components/message-bubble"
 import { useSaraChatMessages } from "../hooks/use-sara-chats"
 import { saraChatsService } from "../services/sara-chats.service"
+import type { SaraChatMessage } from "../types"
 
 export function SaraChatDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const [limit] = useState(50)
   const [draft, setDraft] = useState("")
+  const [replyTarget, setReplyTarget] = useState<SaraChatMessage | null>(null)
   const [isSending, setIsSending] = useState(false)
   const [isTogglingMode, setIsTogglingMode] = useState(false)
   const [nowTs, setNowTs] = useState(() => Date.now())
@@ -151,6 +155,10 @@ export function SaraChatDetailPage() {
   }
 
   useEffect(() => {
+    setReplyTarget(null)
+  }, [id])
+
+  useEffect(() => {
     return () => {
       if (typingIdleTimerRef.current) {
         clearTimeout(typingIdleTimerRef.current)
@@ -184,9 +192,14 @@ export function SaraChatDetailPage() {
     }
     try {
       setIsSending(true)
-      const sent = await saraChatsService.sendMessage(id, text)
+      const sent = await saraChatsService.sendMessage(
+        id,
+        text,
+        replyTarget?.wa_message_id ?? undefined
+      )
       appendLocalMessage(sent)
       setDraft("")
+      setReplyTarget(null)
       lastTypingSentRef.current = 0
     } catch (err: any) {
       toast.error(err?.response?.data?.message || "No se pudo enviar el mensaje por WhatsApp")
@@ -397,7 +410,12 @@ export function SaraChatDetailPage() {
         ) : (
           <div className="flex flex-col gap-3">
             {messages.map((msg) => (
-              <MessageBubble key={String(msg.id)} message={msg} />
+              <MessageBubble
+                key={String(msg.id)}
+                message={msg}
+                canReply={isHumanMode && !isWindowLocked}
+                onReply={(target) => setReplyTarget(target)}
+              />
             ))}
             {typingState?.is_typing && (
               <div className="self-end flex items-center gap-2 rounded-2xl bg-card/90 border border-border/60 px-3 py-1.5 text-xs text-muted-foreground shadow-sm">
@@ -429,28 +447,62 @@ export function SaraChatDetailPage() {
               </span>
             </div>
           ) : (
-            <div className="flex items-end gap-2">
-              <Textarea
-                value={draft}
-                onChange={(e) => handleDraftChange(e.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder="Escribe una respuesta para enviar por WhatsApp..."
-                rows={1}
-                className="min-h-[42px] max-h-32 resize-none"
-                disabled={isSending || isWindowLocked}
-              />
-              <Button
-                onClick={handleSendMessage}
-                disabled={!draft.trim() || isSending || isWindowLocked}
-                className="shrink-0 gap-1.5 h-[42px]"
-              >
-                {isSending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Send className="h-4 w-4" />
-                )}
-                Enviar
-              </Button>
+            <div className="space-y-2">
+              {replyTarget && (
+                <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/60 border-l-2 border-primary px-3 py-1.5 text-xs">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-primary flex items-center gap-1">
+                      <Reply className="h-3 w-3" />
+                      Respondiendo a{" "}
+                      {replyTarget.sender_type === "USER"
+                        ? memberName
+                        : replyTarget.sender_type === "BOT"
+                          ? "SARA IA"
+                          : "Asesor"}
+                    </p>
+                    <p className="text-muted-foreground truncate">
+                      {replyTarget.content ?? replyTarget.message?.content ?? ""}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-6 w-6 shrink-0"
+                    onClick={() => setReplyTarget(null)}
+                    aria-label="Cancelar cita"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              )}
+              <div className="flex items-end gap-2">
+                <Textarea
+                  value={draft}
+                  onChange={(e) => handleDraftChange(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder={
+                    replyTarget
+                      ? "Escribe tu respuesta citando el mensaje..."
+                      : "Escribe una respuesta para enviar por WhatsApp..."
+                  }
+                  rows={1}
+                  className="min-h-[42px] max-h-32 resize-none"
+                  disabled={isSending || isWindowLocked}
+                />
+                <Button
+                  onClick={handleSendMessage}
+                  disabled={!draft.trim() || isSending || isWindowLocked}
+                  className="shrink-0 gap-1.5 h-[42px]"
+                >
+                  {isSending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Send className="h-4 w-4" />
+                  )}
+                  Enviar
+                </Button>
+              </div>
             </div>
           )}
         </div>
