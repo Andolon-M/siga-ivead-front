@@ -1,4 +1,4 @@
-import { useState, useRef, useLayoutEffect } from "react"
+import { useState, useRef, useLayoutEffect, useEffect } from "react"
 import { useParams, useNavigate } from "react-router-dom"
 import {
   ArrowLeft,
@@ -28,6 +28,8 @@ export function SaraChatDetailPage() {
   const [isTogglingMode, setIsTogglingMode] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const prevScrollHeight = useRef<number>(0)
+  const lastTypingSentRef = useRef<number>(0)
+  const typingIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const {
     data,
@@ -36,6 +38,7 @@ export function SaraChatDetailPage() {
     isLoading,
     isFetchingMore,
     error,
+    typingState,
     refetch,
     loadMore,
     appendLocalMessage,
@@ -105,14 +108,44 @@ export function SaraChatDetailPage() {
     }
   }
 
+  useEffect(() => {
+    return () => {
+      if (typingIdleTimerRef.current) {
+        clearTimeout(typingIdleTimerRef.current)
+      }
+    }
+  }, [])
+
+  const handleDraftChange = (nextValue: string) => {
+    setDraft(nextValue)
+    if (!id || !isHumanMode) return
+
+    const now = Date.now()
+    if (nextValue.trim().length > 0 && now - lastTypingSentRef.current > 8_000) {
+      lastTypingSentRef.current = now
+      void saraChatsService.notifyTyping(id, true).catch(() => {})
+    }
+
+    if (typingIdleTimerRef.current) {
+      clearTimeout(typingIdleTimerRef.current)
+    }
+    typingIdleTimerRef.current = setTimeout(() => {
+      void saraChatsService.notifyTyping(id, false).catch(() => {})
+    }, 3500)
+  }
+
   const handleSendMessage = async () => {
     if (!id || !draft.trim() || isSending) return
     const text = draft.trim()
+    if (typingIdleTimerRef.current) {
+      clearTimeout(typingIdleTimerRef.current)
+    }
     try {
       setIsSending(true)
       const sent = await saraChatsService.sendMessage(id, text)
       appendLocalMessage(sent)
       setDraft("")
+      lastTypingSentRef.current = 0
     } catch (err: any) {
       toast.error(err?.response?.data?.message || "No se pudo enviar el mensaje por WhatsApp")
     } finally {
@@ -278,6 +311,12 @@ export function SaraChatDetailPage() {
             {messages.map((msg) => (
               <MessageBubble key={String(msg.id)} message={msg} />
             ))}
+            {typingState?.is_typing && (
+              <div className="self-end flex items-center gap-2 rounded-2xl bg-card/90 border border-border/60 px-3 py-1.5 text-xs text-muted-foreground shadow-sm">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+                <span>{typingState.label}</span>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -296,7 +335,7 @@ export function SaraChatDetailPage() {
             <div className="flex items-end gap-2">
               <Textarea
                 value={draft}
-                onChange={(e) => setDraft(e.target.value)}
+                onChange={(e) => handleDraftChange(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder="Escribe una respuesta para enviar por WhatsApp..."
                 rows={1}

@@ -47,6 +47,12 @@ export const saraChatsService = {
     await axiosInstance.post(API_ENDPOINTS.SARA_ADMIN.CHAT_READ(chatId))
   },
 
+  async notifyTyping(chatId: string, isTyping: boolean) {
+    await axiosInstance.post(API_ENDPOINTS.SARA_ADMIN.CHAT_TYPING(chatId), {
+      is_typing: isTyping,
+    })
+  },
+
   async sendMessage(chatId: string, content: string): Promise<SaraChatMessage> {
     const response = await axiosInstance.post<ApiResponse<SaraChatMessage>>(
       API_ENDPOINTS.SARA_ADMIN.CHAT_MESSAGES(chatId),

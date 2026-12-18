@@ -138,6 +138,11 @@ export function useSaraChatMessages(chatId: string, params?: { limit?: number })
   const [isLoading, setIsLoading] = useState(true)
   const [isFetchingMore, setIsFetchingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [typingState, setTypingState] = useState<{
+    is_typing: boolean
+    actor: "BOT" | "AGENT"
+    label: string
+  } | null>(null)
 
   const fetchMessages = useCallback(
     async (currentPage: number, isLoadMore = false) => {
@@ -200,8 +205,28 @@ export function useSaraChatMessages(chatId: string, params?: { limit?: number })
         if (prev.some((m) => String(m.id) === String(msg.id))) return prev
         return [...prev, msg]
       })
+      if (msg.sender_type === "BOT" || msg.sender_type === "AGENT") {
+        setTypingState(null)
+      }
       if (msg.sender_type === "USER") {
         void saraChatsService.markAsRead(chatId).catch(() => {})
+      }
+    }
+
+    const handleTyping = (payload: any) => {
+      if (String(payload?.chat_id ?? "") !== String(chatId)) return
+      if (payload.is_typing) {
+        setTypingState({
+          is_typing: true,
+          actor: payload.actor === "AGENT" ? "AGENT" : "BOT",
+          label:
+            payload.label ||
+            (payload.actor === "AGENT"
+              ? "Asesor está escribiendo..."
+              : "SARA está procesando y escribiendo..."),
+        })
+      } else {
+        setTypingState(null)
       }
     }
 
@@ -235,10 +260,12 @@ export function useSaraChatMessages(chatId: string, params?: { limit?: number })
 
     socket.on("sara:message_created", handleNewMessage)
     socket.on("sara:chat_updated", handleChatUpdated)
+    socket.on("sara:typing", handleTyping)
 
     return () => {
       socket.off("sara:message_created", handleNewMessage)
       socket.off("sara:chat_updated", handleChatUpdated)
+      socket.off("sara:typing", handleTyping)
       socket.emit("sara:unsubscribe_chat", chatId)
     }
   }, [chatId])
@@ -265,6 +292,7 @@ export function useSaraChatMessages(chatId: string, params?: { limit?: number })
     isLoading,
     isFetchingMore,
     error,
+    typingState,
     refetch: () => fetchMessages(1, false),
     loadMore,
     appendLocalMessage,

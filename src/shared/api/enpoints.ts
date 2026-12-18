@@ -309,6 +309,7 @@ export const API_ENDPOINTS = {
     CHAT_TAKEOVER: (id: string) => `/sara/admin/chats/${id}/takeover`,
     CHAT_RELEASE: (id: string) => `/sara/admin/chats/${id}/release`,
     CHAT_READ: (id: string) => `/sara/admin/chats/${id}/read`,
+    CHAT_TYPING: (id: string) => `/sara/admin/chats/${id}/typing`,
   },
 
   // Songs / Cancionero Musical
