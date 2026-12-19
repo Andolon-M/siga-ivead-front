@@ -11,6 +11,7 @@ import {
   Shield,
   Settings,
   HandHeart,
+  HandCoins,
   Music,
 } from "lucide-react"
 import { cn } from "@/shared/lib/utils"
@@ -116,6 +117,12 @@ export const adminSidebarConfig: ModuleSidebarConfig = {
           href: "/admin/reports",
           icon: DollarSign,
           permission: { resource: "reports", action: "read" },
+        },
+        {
+          title: "Conciliación",
+          href: "/admin/finances/reconciliation",
+          icon: HandCoins,
+          permission: { resource: "finances", action: "reconcile" },
         },
       ],
     },

@@ -5,6 +5,7 @@ import {
   Eye,
   FlaskConical,
   Globe,
+  HandCoins,
   KeyRound,
   Settings,
   Sparkles,
@@ -24,6 +25,7 @@ import { MinistryRolesTab } from "../components/ministry-roles-tab"
 import { ApiTokensTab } from "../components/api-tokens-tab"
 import { TestRecipientsTab } from "../components/test-recipients-tab"
 import { GeneralSettingsTab } from "../components/general-settings-tab"
+import { DonationsSettingsTab } from "../components/donations-settings-tab"
 
 type SettingsTabKey =
   | "general"
@@ -32,7 +34,7 @@ type SettingsTabKey =
   | "ministry-roles"
   | "test-recipients"
   | "api-tokens"
-
+  | "donations"
 const VALID_TABS = new Set<SettingsTabKey>([
   "general",
   "venues",
@@ -40,6 +42,7 @@ const VALID_TABS = new Set<SettingsTabKey>([
   "ministry-roles",
   "test-recipients",
   "api-tokens",
+  "donations",
 ])
 
 export function SettingsPage() {
@@ -92,7 +95,7 @@ export function SettingsPage() {
 
       {/* Pestañas del Centro de Configuración */}
       <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">
-        <TabsList className="grid grid-cols-2 lg:grid-cols-6 w-full h-auto p-1 bg-muted rounded-xl gap-1">
+        <TabsList className="grid grid-cols-2 lg:grid-cols-7 w-full h-auto p-1 bg-muted rounded-xl gap-1">
           <TabsTrigger value="general" className="py-2.5 gap-2 text-xs sm:text-sm">
             <Globe className="h-4 w-4 shrink-0" />
             <span className="truncate">General</span>
@@ -147,6 +150,11 @@ export function SettingsPage() {
               </Badge>
             )}
           </TabsTrigger>
+
+          <TabsTrigger value="donations" className="py-2.5 gap-2 text-xs sm:text-sm">
+            <HandCoins className="h-4 w-4 shrink-0" />
+            <span className="truncate">Donaciones</span>
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="general" className="mt-0">
@@ -183,6 +191,9 @@ export function SettingsPage() {
             canManage={canManage}
             onCountChange={setActiveTokensCount}
           />
+        </TabsContent>
+        <TabsContent value="donations" className="mt-0">
+          <DonationsSettingsTab canManage={canManage} />
         </TabsContent>
       </Tabs>
     </div>

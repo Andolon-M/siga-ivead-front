@@ -161,6 +161,8 @@ export const API_ENDPOINTS = {
     GET: "/settings",
     UPDATE: "/settings",
     GENERAL: "/settings/general",
+    DONATIONS: "/settings/donations",
+    DONATIONS_QR: "/settings/donations/qr",
     VENUES: "/settings/venues",
     VENUE_DETAIL: (id: string | number) => `/settings/venues/${id}`,
     SPECIAL_SERVICE_TYPES: "/settings/special-service-types",
@@ -336,6 +338,11 @@ export const API_ENDPOINTS = {
 
   // Finances / Contabilidad
   FINANCES: {
+    RECONCILIATION_RECEIPTS: "/finances/reconciliation/receipts",
+    RECONCILIATION_PENDING_COUNT: "/finances/reconciliation/pending-count",
+    RECONCILIATION_CONFIRM: (id: string) => `/finances/reconciliation/receipts/${id}/confirm`,
+    RECONCILIATION_REJECT: (id: string) => `/finances/reconciliation/receipts/${id}/reject`,
+    RECONCILIATION_ASSIGN_MEMBER: (id: string) => `/finances/reconciliation/receipts/${id}/assign-member`,
     DASHBOARD: "/finances/dashboard",
     TITHERS_SEARCH: "/finances/tithers/search",
     TITHERS: "/finances/tithers",

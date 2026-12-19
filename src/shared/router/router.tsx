@@ -15,6 +15,7 @@ import { ReportsPage, WitnessSigningPage } from '@/modules/reports/pages'
 import { FilesPage } from '@/modules/files/pages'
 import { RolesPage } from '@/modules/roles/pages'
 import { SettingsPage } from '@/modules/settings/pages'
+import { ReconciliationPage } from '@/modules/finances/pages'
 import { MassMessagingPage } from '@/modules/mass-messaging/pages'
 import { MetaTemplatesPage, MetaTemplateDetailPage, MetaTemplateEditorPage } from '@/modules/meta-templates/pages'
 import { SaraChatsPage, SaraChatDetailPage, EmptyChatSelection } from '@/modules/sara-chats/pages'
@@ -180,6 +181,14 @@ export default function AppRouter() {
           element={
             <ProtectedRoute requirePermission={{ resource: "roles", action: "read" }}>
               <RolesPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="finances/reconciliation"
+          element={
+            <ProtectedRoute requirePermission={{ resource: "finances", action: "reconcile" }}>
+              <ReconciliationPage />
             </ProtectedRoute>
           }
         />
