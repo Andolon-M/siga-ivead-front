@@ -39,6 +39,7 @@ interface DonationsSettings {
   breb_key_text: string
   breb_qr_url: string | null
   breb_instructions: string
+  donations_whatsapp_number?: string
   donations_public_url: string
   donations_types_config?: DonationTypeConfig[]
   donations_suggested_amounts?: number[]
@@ -184,6 +185,7 @@ export function DonationsSettingsTab({ canManage }: DonationsSettingsTabProps) {
   const [data, setData] = useState<DonationsSettings | null>(null)
   const [enabled, setEnabled] = useState(false)
   const [key, setKey] = useState("")
+  const [whatsappNumber, setWhatsappNumber] = useState("")
   const [instructions, setInstructions] = useState("")
   const [typesConfig, setTypesConfig] = useState<DonationTypeConfig[]>(DEFAULT_TYPES)
   const [suggestedAmounts, setSuggestedAmounts] = useState<number[]>(DEFAULT_SUGGESTED_AMOUNTS)
@@ -196,6 +198,7 @@ export function DonationsSettingsTab({ canManage }: DonationsSettingsTabProps) {
     setData(d)
     setEnabled(Boolean(d.donations_enabled))
     setKey(d.breb_key_text || "")
+    setWhatsappNumber(d.donations_whatsapp_number || "")
     setInstructions(d.breb_instructions || "")
     if (Array.isArray(d.donations_types_config) && d.donations_types_config.length > 0) {
       setTypesConfig(d.donations_types_config)
@@ -358,6 +361,7 @@ export function DonationsSettingsTab({ canManage }: DonationsSettingsTabProps) {
       const res = await axiosInstance.put(API_ENDPOINTS.SETTINGS.DONATIONS, {
         donations_enabled: enabled,
         breb_key_text: key,
+        donations_whatsapp_number: whatsappNumber,
         breb_instructions: instructions,
         donations_types_config: typesConfig,
         donations_suggested_amounts: suggestedAmounts,
@@ -742,18 +746,35 @@ export function DonationsSettingsTab({ canManage }: DonationsSettingsTabProps) {
               </div>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="breb-key">Llave Bre-B oficial</Label>
-              <Input
-                id="breb-key"
-                value={key}
-                onChange={(e) => setKey(e.target.value)}
-                placeholder="@iglesia, correo, celular o llave alfanumérica"
-                disabled={!canManage}
-              />
-              <p className="text-xs text-muted-foreground">
-                Se usa para validar que el comprobante recibido fue enviado a la llave de la iglesia.
-              </p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="breb-key">Llave Bre-B oficial</Label>
+                <Input
+                  id="breb-key"
+                  value={key}
+                  onChange={(e) => setKey(e.target.value)}
+                  placeholder="@iglesia, correo, celular o llave alfanumérica"
+                  disabled={!canManage}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Se usa para validar que el comprobante recibido fue enviado a la llave de la iglesia.
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="donations-wa-number">WhatsApp de SARA (comprobantes Bre-B)</Label>
+                <Input
+                  id="donations-wa-number"
+                  inputMode="numeric"
+                  value={whatsappNumber}
+                  onChange={(e) => setWhatsappNumber(e.target.value.replace(/[^\d+\s-]/g, ""))}
+                  placeholder="Ej. 573118533831"
+                  disabled={!canManage}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Número usado en el botón "Enviar comprobante a SARA" de /donar (con indicativo, ej. 57...).
+                </p>
+              </div>
             </div>
 
             <div className="space-y-2">
