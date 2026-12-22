@@ -36,6 +36,46 @@ import type {
   SearchTitherResult,
 } from "../types"
 
+const BOGOTA_TZ = "America/Bogota"
+
+function formatDateOnlyColombia(raw?: string | null): string {
+  if (!raw) return "—"
+  const match = String(raw).match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (match) {
+    const [, y, m, d] = match
+    const safeUtcNoon = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d), 12, 0, 0))
+    return new Intl.DateTimeFormat("es-CO", {
+      timeZone: BOGOTA_TZ,
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    }).format(safeUtcNoon)
+  }
+  const parsed = new Date(raw)
+  if (Number.isNaN(parsed.getTime())) return raw
+  return new Intl.DateTimeFormat("es-CO", {
+    timeZone: BOGOTA_TZ,
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(parsed)
+}
+
+function formatDateTimeColombia(raw?: string | null): string {
+  if (!raw) return "—"
+  const parsed = new Date(raw)
+  if (Number.isNaN(parsed.getTime())) return formatDateOnlyColombia(raw)
+  return new Intl.DateTimeFormat("es-CO", {
+    timeZone: BOGOTA_TZ,
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(parsed)
+}
+
 export function ReportsPage() {
   const [loading, setLoading] = useState(true)
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null)
@@ -473,7 +513,7 @@ export function ReportsPage() {
                     : "Semana Abierta en Curso"}
                 </Badge>
                 <span className="text-xs text-slate-300">
-                  {currentWeek.weekStartDate} al {currentWeek.weekEndDate}
+                  {formatDateOnlyColombia(currentWeek.weekStartDate)} al {formatDateOnlyColombia(currentWeek.weekEndDate)}
                 </span>
               </div>
               <p className="text-sm text-slate-300">
@@ -481,7 +521,9 @@ export function ReportsPage() {
                   <>
                     Testigo asignado: <strong className="text-white">{currentWeek.witnessName}</strong>
                     {currentWeek.witnessSignedAt && (
-                      <span className="text-green-400 ml-2">✓ Firmó el {currentWeek.witnessSignedAt}</span>
+                      <span className="text-green-400 ml-2">
+                        ✓ Firmó el {formatDateTimeColombia(currentWeek.witnessSignedAt)}
+                      </span>
                     )}
                   </>
                 ) : (
@@ -537,7 +579,7 @@ export function ReportsPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Fecha</TableHead>
+                    <TableHead>Fecha y hora</TableHead>
                     <TableHead>Tipo</TableHead>
                     <TableHead>Donante / Diezmador</TableHead>
                     <TableHead>Sesión Culto</TableHead>
@@ -556,7 +598,30 @@ export function ReportsPage() {
                   ) : (
                     deposits.map((dep) => (
                       <TableRow key={dep.id}>
-                        <TableCell className="text-xs font-medium">{dep.date}</TableCell>
+                        <TableCell className="text-xs font-medium whitespace-nowrap">
+                          {dep.paidAt || dep.createdAt ? (
+                            <div className="flex flex-col">
+                              <span>
+                                {new Intl.DateTimeFormat("es-CO", {
+                                  timeZone: BOGOTA_TZ,
+                                  day: "2-digit",
+                                  month: "short",
+                                  year: "numeric",
+                                }).format(new Date((dep.paidAt || dep.createdAt)!))}
+                              </span>
+                              <span className="text-[11px] text-muted-foreground">
+                                {new Intl.DateTimeFormat("es-CO", {
+                                  timeZone: BOGOTA_TZ,
+                                  hour: "numeric",
+                                  minute: "2-digit",
+                                  hour12: true,
+                                }).format(new Date((dep.paidAt || dep.createdAt)!))}
+                              </span>
+                            </div>
+                          ) : (
+                            formatDateOnlyColombia(dep.date)
+                          )}
+                        </TableCell>
                         <TableCell>
                           <Badge
                             variant={
@@ -622,7 +687,7 @@ export function ReportsPage() {
                 <CardHeader className="pb-2">
                   <div className="flex justify-between items-start">
                     <CardTitle className="text-base font-bold text-slate-900">{sess.sessionName}</CardTitle>
-                    <Badge variant="outline">{sess.sessionDate}</Badge>
+                    <Badge variant="outline">{formatDateOnlyColombia(sess.sessionDate)}</Badge>
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-2 text-sm">
@@ -693,7 +758,9 @@ export function ReportsPage() {
                   ) : (
                     egresses.map((eg) => (
                       <TableRow key={eg.id}>
-                        <TableCell className="text-xs font-medium">{eg.date}</TableCell>
+                        <TableCell className="text-xs font-medium whitespace-nowrap">
+                          {formatDateOnlyColombia(eg.date)}
+                        </TableCell>
                         <TableCell className="font-semibold text-slate-800">
                           {eg.description}
                           {eg.debt && (

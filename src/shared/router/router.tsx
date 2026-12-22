@@ -1,5 +1,6 @@
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { LandingPage } from '@/modules/landing/pages/public/landing-page'
+import { DonatePage } from '@/modules/landing/pages/public/donate-page'
 import { AdminLayout } from '@/shared/layouts/admin-layout'
 import { SaraLayout } from '@/shared/layouts/sara-layout'
 import { SongsLayout } from '@/shared/layouts/songs-layout'
@@ -50,6 +51,7 @@ export default function AppRouter() {
     <Routes>
       {/* Rutas Públicas */}
       <Route path="/" element={<LandingPage />} />
+      <Route path="/donar" element={<DonatePage />} />
 
       {/* Repertorio de Culto Público (Sin login / Para WhatsApp) */}
       <Route path="/p/setlist/:sessionId" element={<PublicSetlistPage />} />

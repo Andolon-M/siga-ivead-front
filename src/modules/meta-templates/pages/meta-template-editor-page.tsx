@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
-import { useLocation, useNavigate, useParams } from "react-router-dom"
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import {
   AlertTriangle,
   ArrowLeft,
@@ -49,7 +49,106 @@ interface EditorLocationState {
   defaultName?: string
   returnTo?: string
   contextLabel?: string
+  moduleKey?: string
 }
+
+interface ModuleTemplatePreset {
+  key: string
+  label: string
+  contextLabel: string
+  variables: TemplateContextVariable[]
+  previewData: Record<string, string>
+}
+
+const TEMPLATE_MODULE_PRESETS: ModuleTemplatePreset[] = [
+  {
+    key: "general",
+    label: "General (sin módulo específico)",
+    contextLabel: "",
+    variables: [],
+    previewData: {},
+  },
+  {
+    key: "donations",
+    label: "Donaciones y Ofrendas (Bold / Bre-B)",
+    contextLabel: "Donaciones y Ofrendas",
+    variables: [
+      { name: "first_name", label: "Primer nombre", sample: "Anderson", positionalIndex: 1 },
+      { name: "deposit_type", label: "Tipo de aporte", sample: "Ofrenda", positionalIndex: 2 },
+      { name: "amount", label: "Valor del aporte", sample: "$ 50.000", positionalIndex: 3 },
+      { name: "payment_method", label: "Método de pago", sample: "QR Bre-B", positionalIndex: 4 },
+      { name: "reference", label: "Referencia", sample: "DON-2026-001", positionalIndex: 5 },
+      { name: "date_time", label: "Fecha y hora (Colombia)", sample: "22 dic 2026, 1:15 p. m." },
+      { name: "total_charged", label: "Total pagado", sample: "$ 51.490" },
+      { name: "transaction_id", label: "ID transacción Bold", sample: "TXN987654321" },
+      { name: "donor_name", label: "Nombre completo", sample: "Anderson Mendez" },
+      { name: "status", label: "Estado", sample: "Aprobado" },
+    ],
+    previewData: {
+      first_name: "Anderson",
+      donor_name: "Anderson Mendez",
+      deposit_type: "Ofrenda",
+      amount: "$ 50.000",
+      total_charged: "$ 51.490",
+      payment_method: "QR Bre-B",
+      reference: "DON-2026-001",
+      transaction_id: "TXN987654321",
+      date_time: "22 dic 2026, 1:15 p. m.",
+      status: "Aprobado",
+    },
+  },
+  {
+    key: "calendar",
+    label: "Calendario y Reuniones",
+    contextLabel: "Calendario y Reuniones",
+    variables: [
+      { name: "user_name", label: "Nombre del miembro", sample: "Anderson", positionalIndex: 1 },
+      { name: "event_title", label: "Nombre de la reunión", sample: "Culto de Oración", positionalIndex: 2 },
+      { name: "date_time", label: "Fecha y hora", sample: "Miércoles 7:00 p. m.", positionalIndex: 3 },
+      { name: "venue", label: "Lugar / Sede", sample: "Templo Principal", positionalIndex: 4 },
+    ],
+    previewData: {
+      user_name: "Anderson",
+      event_title: "Culto de Oración",
+      date_time: "Miércoles 7:00 p. m.",
+      venue: "Templo Principal",
+    },
+  },
+  {
+    key: "special_services",
+    label: "Cultos Especiales",
+    contextLabel: "Cultos Especiales",
+    variables: [
+      { name: "user_name", label: "Nombre del miembro", sample: "Anderson", positionalIndex: 1 },
+      { name: "service_name", label: "Culto especial", sample: "Santa Cena", positionalIndex: 2 },
+      { name: "date_time", label: "Fecha y hora", sample: "Domingo 9:00 a. m.", positionalIndex: 3 },
+      { name: "venue", label: "Lugar / Sede", sample: "Templo Principal", positionalIndex: 4 },
+    ],
+    previewData: {
+      user_name: "Anderson",
+      service_name: "Santa Cena",
+      date_time: "Domingo 9:00 a. m.",
+      venue: "Templo Principal",
+    },
+  },
+  {
+    key: "volunteers",
+    label: "Voluntariado y Turnos de Aseo",
+    contextLabel: "Voluntariado",
+    variables: [
+      { name: "user_name", label: "Nombre del voluntario", sample: "Anderson", positionalIndex: 1 },
+      { name: "task_name", label: "Tarea / Turno", sample: "Aseo del templo", positionalIndex: 2 },
+      { name: "date", label: "Fecha del turno", sample: "Sábado 26 dic", positionalIndex: 3 },
+      { name: "time", label: "Hora", sample: "8:00 a. m.", positionalIndex: 4 },
+    ],
+    previewData: {
+      user_name: "Anderson",
+      task_name: "Aseo del templo",
+      date: "Sábado 26 dic",
+      time: "8:00 a. m.",
+    },
+  },
+]
 
 const CATEGORIES = [
   { value: "UTILITY", label: "Utilidad (recordatorios y avisos)" },
@@ -97,10 +196,38 @@ export function MetaTemplateEditorPage() {
   useLayoutHeader({ showSearch: false })
 
   const { id } = useParams<{ id: string }>()
+  const [searchParams] = useSearchParams()
   const isEdit = Boolean(id)
   const navigate = useNavigate()
   const location = useLocation()
   const routeState = (location.state ?? {}) as EditorLocationState
+
+  const initialModuleKey = useMemo(() => {
+    const fromQuery = (searchParams.get("module") || routeState.moduleKey || "").trim().toLowerCase()
+    if (fromQuery && TEMPLATE_MODULE_PRESETS.some((m) => m.key === fromQuery)) {
+      return fromQuery
+    }
+    return "general"
+  }, [searchParams, routeState.moduleKey])
+
+  const [selectedModuleKey, setSelectedModuleKey] = useState<string>(initialModuleKey)
+
+  const activeModulePreset = useMemo(
+    () => TEMPLATE_MODULE_PRESETS.find((m) => m.key === selectedModuleKey) ?? TEMPLATE_MODULE_PRESETS[0],
+    [selectedModuleKey]
+  )
+
+  const effectiveContextVariables = useMemo<TemplateContextVariable[] | undefined>(() => {
+    if (selectedModuleKey !== "general") {
+      return activeModulePreset.variables
+    }
+    return routeState.contextVariables && routeState.contextVariables.length > 0
+      ? routeState.contextVariables
+      : undefined
+  }, [selectedModuleKey, activeModulePreset, routeState.contextVariables])
+
+  const effectiveContextLabel =
+    routeState.contextLabel || activeModulePreset.contextLabel || undefined
 
   const [existingTemplate, setExistingTemplate] = useState<MetaTemplate | null>(null)
   const [loadingTemplate, setLoadingTemplate] = useState(isEdit)
@@ -118,13 +245,31 @@ export function MetaTemplateEditorPage() {
   const [previewImgFailed, setPreviewImgFailed] = useState(false)
   const [positionalMapping, setPositionalMapping] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {}
-    for (const v of routeState.contextVariables ?? []) {
+    const sourceVars =
+      initialModuleKey !== "general"
+        ? (TEMPLATE_MODULE_PRESETS.find((m) => m.key === initialModuleKey)?.variables ?? [])
+        : (routeState.contextVariables ?? [])
+    for (const v of sourceVars) {
       if (v.positionalIndex) {
         initial[String(v.positionalIndex)] = v.name
       }
     }
     return initial
   })
+
+  const handleModuleChange = (nextKey: string) => {
+    setSelectedModuleKey(nextKey)
+    const preset = TEMPLATE_MODULE_PRESETS.find((m) => m.key === nextKey)
+    if (preset && preset.variables.length > 0) {
+      const nextMap: Record<string, string> = {}
+      for (const v of preset.variables) {
+        if (v.positionalIndex) {
+          nextMap[String(v.positionalIndex)] = v.name
+        }
+      }
+      setPositionalMapping(nextMap)
+    }
+  }
 
   useEffect(() => {
     if (!id) {
@@ -252,8 +397,11 @@ export function MetaTemplateEditorPage() {
   }, [resolvedPreviewImageUrl])
 
   const effectivePreviewData = useMemo(() => {
-    const base = routeState.previewData
-    if (!base) return undefined
+    const base =
+      selectedModuleKey !== "general"
+        ? { ...activeModulePreset.previewData, ...(routeState.previewData ?? {}) }
+        : routeState.previewData
+    if (!base || Object.keys(base).length === 0) return undefined
     if (form.parameterFormat !== "POSITIONAL") return base
     const merged: Record<string, string> = { ...base }
     for (const [slot, varName] of Object.entries(positionalMapping)) {
@@ -262,7 +410,7 @@ export function MetaTemplateEditorPage() {
       }
     }
     return merged
-  }, [routeState.previewData, form.parameterFormat, positionalMapping])
+  }, [selectedModuleKey, activeModulePreset.previewData, routeState.previewData, form.parameterFormat, positionalMapping])
 
   const previewHeaderText =
     headerComp?.format === "TEXT"
@@ -317,9 +465,9 @@ export function MetaTemplateEditorPage() {
               <h1 className="text-2xl font-bold tracking-tight">
                 {isEdit ? "Editar plantilla de WhatsApp" : "Nueva plantilla de WhatsApp"}
               </h1>
-              {routeState.contextLabel ? (
+              {effectiveContextLabel ? (
                 <Badge variant="secondary" className="text-xs">
-                  {routeState.contextLabel}
+                  {effectiveContextLabel}
                 </Badge>
               ) : null}
               {isEdit ? (
@@ -437,27 +585,50 @@ export function MetaTemplateEditorPage() {
               </div>
 
               {!isEdit ? (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 px-3.5 py-2.5">
-                  <div className="space-y-0.5">
-                    <Label className="text-xs font-medium">Formato de variables personalizables</Label>
-                    <p className="text-[11px] text-muted-foreground">
-                      Elige entre variables con nombre (ej. {`{{user_name}}`}) o numéricas (ej. {`{{1}}`}).
-                    </p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="flex flex-col justify-between gap-2 rounded-lg border bg-muted/30 px-3.5 py-2.5">
+                    <div className="space-y-0.5">
+                      <Label className="text-xs font-medium">Módulo asignado (variables disponibles)</Label>
+                      <p className="text-[11px] text-muted-foreground">
+                        Elige el módulo para ver y arrastrar sus variables al mensaje.
+                      </p>
+                    </div>
+                    <Select value={selectedModuleKey} onValueChange={handleModuleChange}>
+                      <SelectTrigger className="w-full h-8 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {TEMPLATE_MODULE_PRESETS.map((preset) => (
+                          <SelectItem key={preset.key} value={preset.key}>
+                            {preset.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
-                  <Select
-                    value={form.parameterFormat}
-                    onValueChange={(value: MetaParameterFormat) =>
-                      setForm((current) => ({ ...current, parameterFormat: value }))
-                    }
-                  >
-                    <SelectTrigger className="w-[230px] h-8 text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="NAMED">Con nombre ({`{{user_name}}`})</SelectItem>
-                      <SelectItem value="POSITIONAL">Posicional ({`{{1}}, {{2}}`})</SelectItem>
-                    </SelectContent>
-                  </Select>
+
+                  <div className="flex flex-col justify-between gap-2 rounded-lg border bg-muted/30 px-3.5 py-2.5">
+                    <div className="space-y-0.5">
+                      <Label className="text-xs font-medium">Formato de variables personalizables</Label>
+                      <p className="text-[11px] text-muted-foreground">
+                        Elige entre variables con nombre (ej. {`{{first_name}}`}) o numéricas (ej. {`{{1}}`}).
+                      </p>
+                    </div>
+                    <Select
+                      value={form.parameterFormat}
+                      onValueChange={(value: MetaParameterFormat) =>
+                        setForm((current) => ({ ...current, parameterFormat: value }))
+                      }
+                    >
+                      <SelectTrigger className="w-full h-8 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="NAMED">Con nombre ({`{{first_name}}`})</SelectItem>
+                        <SelectItem value="POSITIONAL">Posicional ({`{{1}}, {{2}}`})</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </div>
               ) : null}
             </CardContent>
@@ -466,7 +637,7 @@ export function MetaTemplateEditorPage() {
           <TemplateComponentsEditor
             value={form.components}
             parameterFormat={form.parameterFormat}
-            contextVariables={routeState.contextVariables}
+            contextVariables={effectiveContextVariables}
             previewData={effectivePreviewData}
             positionalMapping={positionalMapping}
             onPositionalMappingChange={setPositionalMapping}

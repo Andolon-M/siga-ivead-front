@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react"
+import { Link } from "react-router-dom"
 import { Button } from "@/shared/components/ui/button"
 import { Card } from "@/shared/components/ui/card"
 import { DollarSign, Radio, Clock, Calendar } from "lucide-react"
@@ -68,11 +69,14 @@ export function HeroSection() {
                 style={{ transitionDelay: currentSlide === 0 ? "500ms" : "0ms" }}
               >
                 <Button
+                  asChild
                   size="lg"
                   className="bg-primary hover:bg-primary/90 text-primary-foreground px-8 py-6 text-lg font-semibold rounded-xl shadow-lg hover:shadow-xl transition-all hover:scale-105"
                 >
-                  <DollarSign className="mr-2 h-5 w-5" />
-                  Donaciones
+                  <Link to="/donar">
+                    <DollarSign className="mr-2 h-5 w-5" />
+                    Donaciones
+                  </Link>
                 </Button>
                 <Button
                   size="lg"

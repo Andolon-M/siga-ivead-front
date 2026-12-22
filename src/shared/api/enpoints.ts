@@ -366,5 +366,15 @@ export const API_ENDPOINTS = {
     SIGNING_GET: (token: string) => `/finances/signing/${token}`,
     SIGNING_SUBMIT: (token: string) => `/finances/signing/${token}`,
   },
+
+  // Donaciones Públicas (/donar -> Bold API de Pagos en Línea)
+  PUBLIC_DONATIONS: {
+    CONFIG: "/public/donations/config",
+    PSE_BANKS: "/public/donations/pse/banks",
+    LOOKUP: "/public/donations/lookup",
+    CREATE_INTENT: "/public/donations/intents",
+    PAY_INTENT: (reference: string) => `/public/donations/intents/${encodeURIComponent(reference)}/pay`,
+    INTENT_STATUS: (reference: string) => `/public/donations/intents/${encodeURIComponent(reference)}/status`,
+  },
 }
 

@@ -78,6 +78,10 @@ export interface Deposit {
   paymentMethod: string
   value: number
   date: string
+  paidAt?: string | null
+  createdAt?: string | null
+  source?: string
+  reconciledLate?: boolean
   envelopeImageUrl?: string
   notes?: string
   sessionName?: string

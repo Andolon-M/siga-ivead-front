@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "react-router-dom"
+import { Link, useLocation, useNavigate } from "react-router-dom"
 import { useState, useEffect } from "react"
 import { Menu, X, LogIn, LayoutDashboard, LogOut, ChevronDown } from "lucide-react"
 import { Button } from "@/shared/components/ui/button"
@@ -16,12 +16,19 @@ import {
 } from "@/shared/components/ui/dropdown-menu"
 import { cn } from "@/shared/lib/utils"
 
-export function Navigation() {
+interface NavigationProps {
+  solid?: boolean
+}
+
+export function Navigation({ solid = false }: NavigationProps) {
   const [isScrolled, setIsScrolled] = useState(false)
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const { resolvedTheme } = useTheme()
   const { isAuthenticated, user, logout } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
+  const isHome = location.pathname === "/"
+  const isDonatePage = location.pathname === "/donar"
 
   useEffect(() => {
     const handleScroll = () => {
@@ -33,6 +40,15 @@ export function Navigation() {
 
   const handleNavClick = (e: React.MouseEvent<HTMLAnchorElement>, targetId: string) => {
     e.preventDefault()
+    if (!isHome) {
+      setIsMobileMenuOpen(false)
+      if (targetId === "#donaciones") {
+        navigate("/donar")
+        return
+      }
+      navigate(`/${targetId === "#inicio" ? "" : targetId}`)
+      return
+    }
     const target = document.querySelector(targetId)
     if (target) {
       const offsetTop = target.getBoundingClientRect().top + window.pageYOffset - 80 // 80px offset for navbar
@@ -58,14 +74,16 @@ export function Navigation() {
     { to: "#predicas", label: "Prédicas" },
     { to: "#horarios", label: "Horarios" },
     { to: "#quienes-somos", label: "Sobre nosotros" },
+    { to: "#donaciones", label: "Donaciones" },
     { to: "#contactenos", label: "Contáctenos" },
   ]
 
-  const navTextWhite = resolvedTheme === "dark" || !isScrolled
+  const useSolidBg = solid || isScrolled || !isHome
+  const navTextWhite = resolvedTheme === "dark" || !useSolidBg
   const logoSrc =
     resolvedTheme === "dark"
       ? "/images/logo-ive-white.png"
-      : isScrolled
+      : useSolidBg
         ? "/images/logo-ive-color.png"
         : "/images/logo-ive-white.png"
   const textColor = navTextWhite ? "text-white" : "text-foreground"
@@ -74,13 +92,13 @@ export function Navigation() {
   return (
     <nav
       className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
-        isScrolled ? "bg-background/95 backdrop-blur-md shadow-md" : "bg-transparent backdrop-blur-md"
+        useSolidBg ? "bg-background/95 backdrop-blur-md shadow-sm border-b border-border/50" : "bg-transparent backdrop-blur-md"
       }`}
     >
       <div className="container mx-auto px-4 lg:px-8">
         <div className="flex items-center justify-between h-20">
           {/* Logo */}
-          <Link to="#inicio" className="flex items-center gap-3 group">
+          <Link to="/" className="flex items-center gap-3 group">
             <div className="relative w-12 h-12 transition-transform group-hover:scale-105">
               <img src={logoSrc || "/placeholder.svg"} alt="IVE Logo" className="w-full h-full object-contain" />
             </div>
@@ -92,18 +110,21 @@ export function Navigation() {
 
           {/* Desktop Navigation */}
           <div className="hidden md:flex items-center gap-2">
-            {navLinks.map((link) => (
-              <a
-                key={link.to}
-                href={link.to}
-                onClick={(e) => handleNavClick(e, link.to)}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition-all hover:bg-primary hover:text-primary-foreground ${
-                  navTextWhite ? "text-white" : "text-foreground"
-                } ${link.to === "#inicio" ? "bg-primary text-primary-foreground" : ""}`}
-              >
-                {link.label}
-              </a>
-            ))}
+            {navLinks.map((link) => {
+              const isActive = isDonatePage ? link.to === "#donaciones" : isHome && link.to === "#inicio"
+              return (
+                <a
+                  key={link.to}
+                  href={link.to}
+                  onClick={(e) => handleNavClick(e, link.to)}
+                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-all hover:bg-primary hover:text-primary-foreground ${
+                    navTextWhite ? "text-white" : "text-foreground"
+                  } ${isActive ? "bg-primary text-primary-foreground" : ""}`}
+                >
+                  {link.label}
+                </a>
+              )
+            })}
 
             {isAuthenticated ? (
               <DropdownMenu modal={false}>
@@ -193,18 +214,21 @@ export function Navigation() {
         {isMobileMenuOpen && (
           <div className="md:hidden pb-6 animate-in slide-in-from-top">
             <div className="flex flex-col gap-2 rounded-xl bg-card/95 backdrop-blur-md p-4 border shadow-lg">
-              {navLinks.map((link) => (
-                <a
-                  key={link.to}
-                  href={link.to}
-                  onClick={(e) => handleNavClick(e, link.to)}
-                  className={`px-4 py-3 rounded-lg text-sm font-medium transition-all hover:bg-primary hover:text-primary-foreground ${
-                    link.to === "#inicio" ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-accent"
-                  }`}
-                >
-                  {link.label}
-                </a>
-              ))}
+              {navLinks.map((link) => {
+                const isActive = isDonatePage ? link.to === "#donaciones" : isHome && link.to === "#inicio"
+                return (
+                  <a
+                    key={link.to}
+                    href={link.to}
+                    onClick={(e) => handleNavClick(e, link.to)}
+                    className={`px-4 py-3 rounded-lg text-sm font-medium transition-all hover:bg-primary hover:text-primary-foreground ${
+                      isActive ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-accent"
+                    }`}
+                  >
+                    {link.label}
+                  </a>
+                )
+              })}
 
               <div className="pt-2 border-t mt-2">
                 {isAuthenticated ? (
